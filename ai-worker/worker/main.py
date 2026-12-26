@@ -13,6 +13,8 @@ async def main() -> None:
     models = ModelManager(cfg.ollama_url, cfg.models)
     await models.refresh()
     await models.warm()
+    if cfg.stt:  # speech-to-text loads before connecting, so "stt" is announced in the hello message
+        await asyncio.to_thread(models.warm_stt)
     await connection.run_forever(cfg, models)
 
 

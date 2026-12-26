@@ -92,7 +92,7 @@ echo "vm.swappiness=10" >/etc/sysctl.d/99-takrar.conf
 
 log "8/8 App folder + time"
 timedatectl set-timezone UTC
-mkdir -p "$APP_DIR" /opt/takrar-staging /opt/takrar-backups
+mkdir -p "$APP_DIR" /opt/takrar-staging /opt/takrar-backups /opt/takrar-models
 chown "$APP_USER:$APP_USER" "$APP_DIR" /opt/takrar-staging /opt/takrar-backups
 chmod 750 "$APP_DIR"
 chmod 700 /opt/takrar-backups

@@ -24,6 +24,9 @@ from app.core.clock import business_now
 from app.core.unit_of_work import UnitOfWork
 from app.database.models import Alert, Category, Grievance
 
+# escalation chain: 1 = department head, 2 = district office, 3 = Collector (never beyond)
+MAX_ESCALATION = 3
+
 log = logging.getLogger(__name__)
 OPEN = ("SUBMITTED", "ROUTED", "HUMAN_REVIEW", "ASSIGNED", "IN_PROGRESS", "REOPENED")
 WARN_AT = 0.75
@@ -75,7 +78,8 @@ async def scan(db: AsyncSession) -> ScanResult:
     for gid, due, risk, sla_days, esc in rows:
         kind, periods = classify(now, due, sla_days, float(risk) if risk is not None else None)
         if kind is not None:
-            due_now.append((gid, due, kind, periods, max(esc, periods) if kind == "SLA_BREACH" else esc))
+            due_now.append((gid, due, kind, periods,
+                            min(MAX_ESCALATION, max(esc, periods)) if kind == "SLA_BREACH" else esc))
     # one query: which of these alerts exist already? (re-runs then cost one SELECT, not one lock per ticket)
     if due_now:
         sent = set((await db.execute(select(Alert.grievance_id, Alert.kind, Alert.level).where(
@@ -107,7 +111,7 @@ async def _apply(db: AsyncSession, gid: str, kind: str, periods: int, due: datet
                             .execution_options(populate_existing=True))
         if g is None or g.status not in OPEN:
             return False
-        level = max(g.escalation_level, periods) if kind == "SLA_BREACH" else g.escalation_level
+        level = min(MAX_ESCALATION, max(g.escalation_level, periods)) if kind == "SLA_BREACH" else g.escalation_level
         inserted = await db.execute(
             insert(Alert).values(grievance_id=gid, kind=kind, level=level,
                                  audience="SENSITIVE_OFFICER" if g.sensitive else "DEPARTMENT",

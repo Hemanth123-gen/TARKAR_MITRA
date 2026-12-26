@@ -28,6 +28,8 @@ class Config:
     worker_id: str
     ollama_url: str
     models: tuple[str, ...]  # models to keep warm (primary LLM + bge-m3)
+    stt: bool = True         # serve speech-to-text (IndicConformer + faster-whisper); WORKER_STT=0 to switch off
+    role: str = "gpu"        # "gpu" = laptop (preferred) | "cpu-backup" = the server's CPU worker
 
 
 def _path(value: str | Path) -> Path:
@@ -49,4 +51,6 @@ def load() -> Config:
         ollama_url=os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434"),
         models=tuple(m.strip() for m in os.environ.get(
             "WORKER_MODELS", "qwen3:4b-instruct-2507-q4_K_M,bge-m3").split(",") if m.strip()),
+        stt=os.environ.get("WORKER_STT", "1") != "0",
+        role=os.environ.get("WORKER_ROLE", "gpu"),
     )

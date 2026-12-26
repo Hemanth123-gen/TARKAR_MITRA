@@ -39,7 +39,7 @@ async def ready(response: Response) -> dict:
 @router.get("/ai")
 async def ai() -> dict:
     """Which AI path is live right now (public, no details): laptop GPU worker, CPU backup, or human review only."""
-    gpu = any(w["online"] for w in hub.status())
+    gpu = any(w["online"] and not w.get("backup") for w in hub.status())  # the server CPU worker is not the GPU
     backup = await inference_gateway.backup_status()
     mode = "gpu" if gpu else "cpu-backup" if backup["ready"] else "human-review-only"
     return {"gpu_worker": "online" if gpu else "offline", "cpu_backup": "ready" if backup["ready"] else "offline",

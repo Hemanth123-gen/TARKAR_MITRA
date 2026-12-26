@@ -13,6 +13,14 @@ class ModelManager:
         self.ollama_url = ollama_url
         self.wanted = wanted
         self.available: list[str] = []
+        self.stt_ready = False  # set after speech-to-text models load (warm_stt)
+
+    def warm_stt(self) -> None:
+        """Load + warm speech-to-text once (slow: ~10-30 s). Without it the worker still serves the LLM."""
+        from worker import stt
+
+        stt.warm()
+        self.stt_ready = stt.ready()
 
     async def refresh(self) -> list[str]:
         async with httpx.AsyncClient(base_url=self.ollama_url, timeout=5) as client:
@@ -43,4 +51,6 @@ class ModelManager:
             caps.append("chat")
         if any(a.startswith("bge-m3") for a in self.available):
             caps.append("embed")
+        if self.stt_ready:
+            caps.append("stt")
         return caps

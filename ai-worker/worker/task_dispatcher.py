@@ -1,10 +1,11 @@
 """Sends each task to the correct model handler."""
 from __future__ import annotations
 
+from worker import stt
 from worker.embeddings import ollama_embed
 from worker.llm import ollama_chat
 
-HANDLERS = {"chat": ollama_chat.run, "embed": ollama_embed.run}
+HANDLERS = {"chat": ollama_chat.run, "embed": ollama_embed.run, "stt": stt.run}
 
 
 async def dispatch(kind: str, body: dict, ollama_url: str) -> dict:

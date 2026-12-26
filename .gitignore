@@ -26,6 +26,8 @@ out/
 *.safetensors
 *.bin
 *.pt
+# small voice-gateway models ARE committed (MIT / BSD-2, SHA-256 checked by tests/unit/test_voice.py)
+!backend/app/voice/models/*.onnx
 
 # OS / editors
 .DS_Store
@@ -59,3 +61,4 @@ takrar-mitra/
 # voice test set: audio is rebuilt by scripts/voice_testset/build_testset.py (manifest is committed)
 tests/voice/clips/
 scripts/voice_testset/.venv/
+tests/voice/results/

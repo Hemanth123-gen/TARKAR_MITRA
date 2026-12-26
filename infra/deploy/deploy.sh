@@ -132,6 +132,27 @@ fi
 
 log "AI worker certificates (private CA stays on this laptop; only the CA certificate is uploaded)"
 (cd "$ROOT" && "$PY" scripts/make_worker_certs.py)
+(cd "$ROOT" && "$PY" scripts/make_worker_certs.py --name cpu-worker)   # the server's CPU backup worker
+
+if [ "$TARGET" != "staging" ]; then
+  log "Speech models for the server CPU backup worker (uploaded once; ~0.7 GB)"
+  "${SSH[@]}" "sudo mkdir -p /opt/takrar-models/indic/assets /opt/takrar-models/worker-certs && sudo chown -R \$(whoami) /opt/takrar-models/indic"
+  if ! "${SSH[@]}" "test -s /opt/takrar-models/indic/indic_encoder_int8.onnx"; then
+    SNAP=$(ls -d "$HOME"/.cache/huggingface/hub/models--ai4bharat--indic-conformer-600m-multilingual/snapshots/*/ 2>/dev/null | head -1)
+    INT8="$HOME/.cache/huggingface/hub/models--ai4bharat--indic-conformer-600m-multilingual/indic_encoder_int8.onnx"
+    if [ -n "$SNAP" ] && [ -s "$INT8" ]; then
+      "${SCP[@]}" "$SNAP/assets/preprocessor.ts" "$SNAP/assets/ctc_decoder.onnx" "$SNAP/assets/vocab.json" \
+        "$SNAP/assets/language_masks.json" "$HOST:/opt/takrar-models/indic/assets/"
+      "${SCP[@]}" "$INT8" "$HOST:/opt/takrar-models/indic/indic_encoder_int8.onnx"
+      echo "IndicConformer (int8) uploaded"
+    else
+      echo "WARNING: IndicConformer int8 not on this laptop (run: cd ai-worker && .venv/Scripts/python -m worker.stt.quantize_indic)"
+    fi
+  fi
+  # the container user (uid 10002) is the only reader of its private key
+  "${SCP[@]}" "$ROOT/ai-worker/certs/cpu-worker.crt" "$ROOT/ai-worker/certs/cpu-worker.key" "$HOST:/tmp/"
+  "${SSH[@]}" "sudo install -o 10002 -g 10002 -m 644 /tmp/cpu-worker.crt /opt/takrar-models/worker-certs/cpu-worker.crt && sudo install -o 10002 -g 10002 -m 600 /tmp/cpu-worker.key /opt/takrar-models/worker-certs/cpu-worker.key && rm -f /tmp/cpu-worker.crt /tmp/cpu-worker.key"
+fi
 
 if [ "$TARGET" != "staging" ]; then
   log "Encrypted database backup BEFORE changing anything (plan rule 4)"
@@ -153,7 +174,7 @@ if [ -n "${REF:-}" ]; then
 else
   tar -C "$ROOT" -czf - \
     --exclude=.git --exclude=.env --exclude='.env.*' --exclude=./secrets --exclude=.venv \
-    --exclude=__pycache__ --exclude=.pytest_cache --exclude=.ruff_cache --exclude=node_modules \
+    --exclude=__pycache__ --exclude=.pytest_cache --exclude=.ruff_cache --exclude=node_modules --exclude=.next \
     --exclude='*.pem' --exclude='*.key' --exclude=./models --exclude=./ai-worker --exclude=./scan-reports \
     --exclude=./scripts/load_test/results \
     . | "${SSH[@]}" "tar -xzf - -C $APP_DIR"
@@ -174,7 +195,7 @@ log "Verify the official CSVs arrived unchanged"
 log "Build and start the stack"
 # Containers that bind-mount repo files (Caddyfile, OPA policies, n8n workflows) would otherwise keep pointing
 # at the folder this deploy just deleted: drop the one-shot importer first, recreate caddy + opa after.
-"${SSH[@]}" "cd $APP_DIR && $COMPOSE rm -fs n8n-import >/dev/null 2>&1; true"
+"${SSH[@]}" "cd $APP_DIR && $COMPOSE rm -fs n8n-import voice-models >/dev/null 2>&1; true"
 "${SSH[@]}" "cd $APP_DIR && $COMPOSE up -d --build --remove-orphans 2>&1 | tail -20"
 "${SSH[@]}" "cd $APP_DIR && $COMPOSE up -d --force-recreate --no-deps caddy opa 2>&1 | tail -4"
 if [ "$TARGET" != "staging" ]; then  # a changed Caddyfile is a mounted file: up -d does not reload it

@@ -1,0 +1,342 @@
+/**
+ * Client side of the voice WebSocket (contract: /api/v1/voice/session?lang=mr|hi|en).
+ *
+ * Client -> server: binary 20 ms frames of 16 kHz mono PCM16 LE (640 bytes);
+ *                   JSON {"type":"end"} | {"type":"stop"} | {"type":"barge_in"}.
+ * Server -> client: JSON ready | vad | transcript | say | draft | latency | mode | error.
+ */
+import type { Lang } from "@/lib/i18n";
+import type { Draft } from "@/types/api";
+
+export type VoiceMode = "gpu" | "cpu-backup" | "text-only";
+export type VoicePhase = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "closed";
+
+export type ServerMessage =
+  | { type: "ready"; session_id: string; lang: string }
+  | { type: "vad"; speaking: boolean }
+  | { type: "transcript"; text: string; final: boolean }
+  | { type: "say"; text: string; audio_url: string | null; audio_b64: string | null }
+  | { type: "draft"; draft: Draft }
+  | { type: "latency"; end_of_speech_to_first_audio_ms: number }
+  | { type: "mode"; value: VoiceMode }
+  | { type: "error"; message: string };
+
+export interface VoiceCallbacks {
+  onPhase(phase: VoicePhase): void;
+  onTranscript(text: string, final: boolean): void;
+  onSay(text: string): void;
+  onDraft(draft: Draft): void;
+  onLatency(ms: number): void;
+  onMode(mode: VoiceMode): void;
+  /** kind: "denied" (mic permission), "unavailable" (socket/browser), "server" (error frame) */
+  onError(kind: "denied" | "unavailable" | "server", message?: string): void;
+}
+
+const BARGE_IN_RMS = 0.04; // loudness that counts as "citizen started talking" while we play audio
+const BARGE_IN_FRAMES = 4; // 4 x 20 ms = 80 ms of speech -> stop playback (well under 0.2 s)
+const CONNECT_TIMEOUT_MS = 8000;
+
+export function voiceSupported(): boolean {
+  return typeof window !== "undefined" && typeof WebSocket !== "undefined" &&
+    !!navigator.mediaDevices?.getUserMedia && typeof AudioWorkletNode !== "undefined";
+}
+
+function isServerMessage(x: unknown): x is ServerMessage {
+  return !!x && typeof x === "object" && typeof (x as { type?: unknown }).type === "string";
+}
+
+/** Only play audio from our own origin (relative URL or same host). */
+function safeAudioUrl(url: string): string | null {
+  try {
+    const u = new URL(url, window.location.href);
+    return u.origin === window.location.origin ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export class VoiceSession {
+  private ws: WebSocket | null = null;
+  private ctx: AudioContext | null = null;
+  private stream: MediaStream | null = null;
+  private node: AudioWorkletNode | null = null;
+  private audio: HTMLAudioElement | null = null;
+  private blobUrl: string | null = null;
+  /** Replies arrive back to back (e.g. a short "ack" clip, then the next question): play them in order. */
+  private queue: { url: string | null; b64: string | null }[] = [];
+  private loudFrames = 0;
+  private phase: VoicePhase = "idle";
+  private finished = false;
+  private gotDraft = false;
+
+  constructor(private lang: Lang, private cb: VoiceCallbacks) {}
+
+  private setPhase(p: VoicePhase) {
+    this.phase = p;
+    this.cb.onPhase(p);
+  }
+
+  /** Ask for the microphone (only now, after the citizen tapped the mic), then open the socket. */
+  async start(): Promise<void> {
+    if (!voiceSupported()) {
+      this.cb.onError("unavailable");
+      return;
+    }
+    this.setPhase("connecting");
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      });
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : "";
+      this.cleanup();
+      this.setPhase("idle");
+      this.cb.onError(name === "NotAllowedError" || name === "SecurityError" ? "denied" : "unavailable");
+      return;
+    }
+    try {
+      await this.openSocket();
+      if (this.finished) return; // e.g. the server said "text-only" right away; already reported
+      await this.startCapture();
+      if (!this.finished) this.setPhase("listening");
+    } catch {
+      if (this.finished) return;
+      this.cleanup();
+      this.setPhase("idle");
+      this.cb.onError("unavailable");
+    }
+  }
+
+  private openSocket(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const proto = window.location.protocol === "https:" ? "wss" : "ws";
+      const url = `${proto}://${window.location.host}/api/v1/voice/session?lang=${this.lang}`;
+      const ws = new WebSocket(url);
+      ws.binaryType = "arraybuffer";
+      this.ws = ws;
+      let opened = false;
+      const timer = setTimeout(() => {
+        if (!opened) {
+          ws.close();
+          reject(new Error("timeout"));
+        }
+      }, CONNECT_TIMEOUT_MS);
+      ws.onopen = () => {
+        opened = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      ws.onerror = () => {
+        if (!opened) {
+          clearTimeout(timer);
+          reject(new Error("socket"));
+        }
+      };
+      ws.onclose = () => {
+        clearTimeout(timer);
+        if (!opened) {
+          reject(new Error("closed"));
+          return;
+        }
+        const unexpected = !this.finished && !this.gotDraft;
+        this.cleanup();
+        this.setPhase("closed");
+        if (unexpected) this.cb.onError("unavailable");
+      };
+      ws.onmessage = (ev) => {
+        if (typeof ev.data !== "string") return;
+        let msg: unknown;
+        try {
+          msg = JSON.parse(ev.data);
+        } catch {
+          return;
+        }
+        if (isServerMessage(msg)) this.handle(msg);
+      };
+    });
+  }
+
+  private async startCapture(): Promise<void> {
+    if (!this.stream) throw new Error("no stream");
+    const Ctx = window.AudioContext;
+    this.ctx = new Ctx({ latencyHint: "interactive" });
+    await this.ctx.audioWorklet.addModule("/worklets/pcm16-worklet.js");
+    const source = this.ctx.createMediaStreamSource(this.stream);
+    this.node = new AudioWorkletNode(this.ctx, "pcm16-downsampler", { numberOfInputs: 1, numberOfOutputs: 0 });
+    this.node.port.onmessage = (ev: MessageEvent<{ pcm: ArrayBuffer; rms: number }>) => {
+      const { pcm, rms } = ev.data;
+      if (this.isPlaying()) {
+        // local barge-in: the citizen talks over our audio -> stop playback at once and tell the server
+        this.loudFrames = rms > BARGE_IN_RMS ? this.loudFrames + 1 : 0;
+        if (this.loudFrames >= BARGE_IN_FRAMES) {
+          this.loudFrames = 0;
+          this.bargeIn();
+        }
+      }
+      if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(pcm);
+    };
+    source.connect(this.node);
+    if (this.ctx.state === "suspended") await this.ctx.resume();
+  }
+
+  private handle(msg: ServerMessage) {
+    switch (msg.type) {
+      case "ready":
+        break;
+      case "vad":
+        if (msg.speaking) {
+          if (this.isPlaying()) this.bargeIn();
+          this.setPhase("listening");
+        }
+        break;
+      case "transcript":
+        this.cb.onTranscript(String(msg.text ?? "").slice(0, 2000), !!msg.final);
+        if (msg.final && this.phase === "listening") this.setPhase("thinking");
+        break;
+      case "say":
+        this.cb.onSay(String(msg.text ?? ""));
+        this.play(msg.audio_url, msg.audio_b64);
+        break;
+      case "draft":
+        this.gotDraft = true;
+        this.cb.onDraft(msg.draft);
+        break;
+      case "latency":
+        if (typeof msg.end_of_speech_to_first_audio_ms === "number") this.cb.onLatency(msg.end_of_speech_to_first_audio_ms);
+        break;
+      case "mode":
+        this.cb.onMode(msg.value);
+        if (msg.value === "text-only") {
+          this.cb.onError("unavailable", "text-only");
+          this.stop();
+        }
+        break;
+      case "error":
+        this.cb.onError("server", String(msg.message ?? "").slice(0, 300));
+        break;
+    }
+  }
+
+  private isPlaying(): boolean {
+    return !!this.audio && !this.audio.paused && !this.audio.ended;
+  }
+
+  private play(url: string | null, b64: string | null) {
+    if (this.audio) {  // something is loading or playing: wait for it to end
+      this.queue.push({ url, b64 });
+      return;
+    }
+    this.releaseAudio();
+    let src: string | null = null;
+    if (b64) {
+      try {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        this.blobUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+        src = this.blobUrl;
+      } catch {
+        src = null;
+      }
+    } else if (url) {
+      src = safeAudioUrl(url);
+    }
+    if (!src) return;
+    const audio = new Audio(src);
+    this.audio = audio;
+    audio.onended = () => {
+      if (this.audio !== audio) return;
+      this.releaseAudio();
+      const next = this.queue.shift();
+      if (next) this.play(next.url, next.b64);
+      else if (!this.finished) this.setPhase("listening");
+    };
+    audio.onerror = () => audio.onended?.call(audio, new Event("ended")); // a missing clip must not block the next reply
+    this.setPhase("speaking");
+    audio.play().catch(() => {
+      if (this.audio !== audio) return;
+      this.releaseAudio();
+      const next = this.queue.shift();
+      if (next) this.play(next.url, next.b64);
+      else this.setPhase("listening");
+    });
+  }
+
+  /** Stop everything we are saying now and drop queued replies (barge-in, hang-up). */
+  private stopPlayback() {
+    this.queue = [];
+    this.releaseAudio();
+  }
+
+  private releaseAudio() {
+    if (this.audio) {
+      this.audio.onended = null;
+      this.audio.onerror = null;
+      this.audio.pause();
+      this.audio.removeAttribute("src");
+      this.audio.load();
+      this.audio = null;
+    }
+    if (this.blobUrl) {
+      URL.revokeObjectURL(this.blobUrl);
+      this.blobUrl = null;
+    }
+  }
+
+  /** Citizen interrupted: stop local audio immediately, then tell the server. */
+  bargeIn() {
+    this.stopPlayback();
+    this.send({ type: "barge_in" });
+    this.setPhase("listening");
+  }
+
+  /** Citizen pressed "Done speaking". */
+  end() {
+    this.stopPlayback();
+    this.send({ type: "end" });
+    this.setPhase("thinking");
+  }
+
+  /** Hang up. */
+  stop() {
+    this.finished = true;
+    this.send({ type: "stop" });
+    try {
+      this.ws?.close(1000);
+    } catch {
+      /* already closed */
+    }
+    this.cleanup();
+    this.setPhase("idle");
+  }
+
+  private send(obj: object) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj));
+  }
+
+  private cleanup() {
+    this.stopPlayback();
+    if (this.node) {
+      this.node.port.onmessage = null;
+      this.node.disconnect();
+      this.node = null;
+    }
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    if (this.ctx && this.ctx.state !== "closed") void this.ctx.close();
+    this.ctx = null;
+    if (this.ws) {
+      this.ws.onmessage = null;
+      this.ws.onclose = null;
+      this.ws.onerror = null;
+      if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
+        try {
+          this.ws.close(1000);
+        } catch {
+          /* ignore */
+        }
+      }
+      this.ws = null;
+    }
+  }
+}

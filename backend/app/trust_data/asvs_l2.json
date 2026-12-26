@@ -1,177 +1,179 @@
 {
-  "standard": "OWASP ASVS 5.0.0 (May 2025)",
-  "target_level": 2,
-  "scope_note": "Mapped at chapter level to the code and tests that prove each control. Requirement-level IDs are checked against the official ASVS list before the final submission.",
-  "chapters": [
-    {
-      "id": "V1",
-      "name": "Encoding and Sanitization",
-      "status": "done",
-      "how": "Parameterised SQL only (SQLAlchemy); complaint text is data, never instructions; masked before the LLM",
-      "proof": [
-        "backend/app/services/identity_masking.py",
-        "backend/app/agents/intake/prompts.py"
-      ]
-    },
-    {
-      "id": "V2",
-      "name": "Validation and Business Logic",
-      "status": "done",
-      "how": "Pydantic validation with extra=forbid; 30-ID category enum; state machine allows only legal transitions; idempotency keys",
-      "proof": [
-        "backend/app/schemas/",
-        "backend/app/core/state_machine.py",
-        "backend/app/core/idempotency.py"
-      ]
-    },
-    {
-      "id": "V3",
-      "name": "Web Frontend Security",
-      "status": "partial",
-      "how": "HSTS, nosniff, frame DENY, referrer + permissions policy on every response; CSP is added with the web app (final step)",
-      "proof": [
-        "infra/caddy/Caddyfile",
-        "backend/app/security/headers.py"
-      ]
-    },
-    {
-      "id": "V4",
-      "name": "API and Web Service",
-      "status": "done",
-      "how": "CORS allow-list; versioned API; rate limits per IP / user / mobile; no internal details in errors; body size limits on webhooks",
-      "proof": [
-        "backend/app/security/rate_limit.py",
-        "backend/app/api/v1/webhooks.py"
-      ]
-    },
-    {
-      "id": "V5",
-      "name": "File Handling",
-      "status": "partial",
-      "how": "No user file uploads yet; voice audio limits (size/length) arrive with the voice pipeline",
-      "proof": []
-    },
-    {
-      "id": "V6",
-      "name": "Authentication",
-      "status": "done",
-      "how": "Argon2id passwords; TOTP 2-factor for officers/admin; 5 failures -> 15 min lock; citizen OTP 6 digits / 5 min / 5 tries, stored hashed",
-      "proof": [
-        "backend/app/security/passwords.py",
-        "backend/app/security/totp.py",
-        "backend/app/security/otp.py",
-        "tests/scenarios/test_live_core.py"
-      ]
-    },
-    {
-      "id": "V7",
-      "name": "Session Management",
-      "status": "done",
-      "how": "15-minute access tokens; 7-day refresh token in HttpOnly Secure SameSite=Strict cookie, rotated with reuse detection; logout revokes",
-      "proof": [
-        "backend/app/security/tokens.py",
-        "backend/app/api/v1/auth.py"
-      ]
-    },
-    {
-      "id": "V8",
-      "name": "Authorization",
-      "status": "done",
-      "how": "Every status change and every ticket view is decided by OPA (role + department); sensitive tickets: officer-only, 3 locks; admin sees no content",
-      "proof": [
-        "policies/rego/access.rego",
-        "policies/rego/transition.rego",
-        "policies/tests/"
-      ]
-    },
-    {
-      "id": "V9",
-      "name": "Self-contained Tokens",
-      "status": "done",
-      "how": "EdDSA (Ed25519) JWTs with key ID; algorithm fixed server-side; tokens with alg=none are rejected (tested)",
-      "proof": [
-        "backend/app/security/tokens.py",
-        "tests/scenarios/test_live_core.py"
-      ]
-    },
-    {
-      "id": "V10",
-      "name": "OAuth and OIDC",
-      "status": "n/a",
-      "how": "No OAuth/OIDC provider is used (citizens use mobile OTP; staff use password + TOTP)",
-      "proof": []
-    },
-    {
-      "id": "V11",
-      "name": "Cryptography",
-      "status": "done",
-      "how": "Ed25519 signatures; Fernet (AES-128-CBC + HMAC) field encryption with key rotation list; HMAC-SHA256 lookups and webhooks; keys only in env files",
-      "proof": [
-        "backend/app/security/encryption.py",
-        "backend/app/security/signing_keys.py",
-        "backend/app/security/webhook_signing.py"
-      ]
-    },
-    {
-      "id": "V12",
-      "name": "Secure Communication",
-      "status": "done",
-      "how": "TLS everywhere via Caddy (Let's Encrypt); AI worker link uses mutual TLS + token on its own port; Postgres/OPA/n8n only on the private network",
-      "proof": [
-        "infra/caddy/Caddyfile",
-        "backend/app/api/v1/worker.py",
-        "infra/docker/docker-compose.yml"
-      ]
-    },
-    {
-      "id": "V13",
-      "name": "Configuration",
-      "status": "done",
-      "how": "Secrets never in Git (.env ignored, gitleaks in CI); non-root containers; pinned image versions; ops screens behind login + IP allow-list",
-      "proof": [
-        ".gitignore",
-        "backend/Dockerfile",
-        "infra/docker/docker-compose.yml"
-      ]
-    },
-    {
-      "id": "V14",
-      "name": "Data Protection",
-      "status": "done",
-      "how": "Mobile numbers + identity details encrypted at rest; masked on screen and in traces; minimal webhook payloads; encrypted nightly backups",
-      "proof": [
-        "backend/app/observability/pii_masking.py",
-        "backend/app/integrations/n8n_client.py",
-        "infra/deploy/backup.sh"
-      ]
-    },
-    {
-      "id": "V15",
-      "name": "Secure Coding and Architecture",
-      "status": "done",
-      "how": "Government Core has no AI inside; OPA fail-closed; one transaction per step; dependency audit (pip-audit) and SAST (Semgrep, ruff-bandit) in CI",
-      "proof": [
-        "backend/app/core/",
-        "ruff.toml",
-        ".github/workflows/ci.yml"
-      ]
-    },
-    {
-      "id": "V16",
-      "name": "Security Logging and Error Handling",
-      "status": "done",
-      "how": "Append-only hash-chained audit log with Ed25519 checkpoints; failed logins, denials and every AI step audited; no stack traces to users",
-      "proof": [
-        "backend/app/core/audit_chain.py",
-        "backend/app/database/migrations/versions/0002_core_tables.py"
-      ]
-    },
-    {
-      "id": "V17",
-      "name": "WebRTC",
-      "status": "n/a",
-      "how": "Voice uses HTTPS/WebSocket upload, not WebRTC",
-      "proof": []
-    }
-  ]
+ "standard": "OWASP ASVS 5.0.0 (May 2025)",
+ "target_level": 2,
+ "scope_note": "Mapped at chapter level to the code and tests that prove each control. Requirement-level IDs are checked against the official ASVS list before the final submission.",
+ "chapters": [
+  {
+   "id": "V1",
+   "name": "Encoding and Sanitization",
+   "status": "done",
+   "how": "Parameterised SQL only (SQLAlchemy); complaint text is data, never instructions; masked before the LLM",
+   "proof": [
+    "backend/app/services/identity_masking.py",
+    "backend/app/agents/intake/prompts.py"
+   ]
+  },
+  {
+   "id": "V2",
+   "name": "Validation and Business Logic",
+   "status": "done",
+   "how": "Pydantic validation with extra=forbid; 30-ID category enum; state machine allows only legal transitions; idempotency keys",
+   "proof": [
+    "backend/app/schemas/",
+    "backend/app/core/state_machine.py",
+    "backend/app/core/idempotency.py"
+   ]
+  },
+  {
+   "id": "V3",
+   "name": "Web Frontend Security",
+   "status": "done",
+   "how": "HSTS, nosniff, frame DENY, referrer + permissions policy on every response; the web app sends a per-request nonce Content-Security-Policy (scripts 'self' + nonce, frame-ancestors 'none'), access token in memory only, refresh token in an httpOnly cookie, service worker never caches API data",
+   "proof": [
+    "infra/caddy/Caddyfile",
+    "backend/app/security/headers.py",
+    "frontend/src/proxy.ts",
+    "frontend/public/sw.js"
+   ]
+  },
+  {
+   "id": "V4",
+   "name": "API and Web Service",
+   "status": "done",
+   "how": "CORS allow-list; versioned API; rate limits per IP / user / mobile; no internal details in errors; body size limits on webhooks",
+   "proof": [
+    "backend/app/security/rate_limit.py",
+    "backend/app/api/v1/webhooks.py"
+   ]
+  },
+  {
+   "id": "V5",
+   "name": "File Handling",
+   "status": "partial",
+   "how": "No user file uploads yet; voice audio limits (size/length) arrive with the voice pipeline",
+   "proof": []
+  },
+  {
+   "id": "V6",
+   "name": "Authentication",
+   "status": "done",
+   "how": "Argon2id passwords; TOTP 2-factor for officers/admin; 5 failures -> 15 min lock; citizen OTP 6 digits / 5 min / 5 tries, stored hashed",
+   "proof": [
+    "backend/app/security/passwords.py",
+    "backend/app/security/totp.py",
+    "backend/app/security/otp.py",
+    "tests/scenarios/test_live_core.py"
+   ]
+  },
+  {
+   "id": "V7",
+   "name": "Session Management",
+   "status": "done",
+   "how": "15-minute access tokens; 7-day refresh token in HttpOnly Secure SameSite=Strict cookie, rotated with reuse detection; logout revokes",
+   "proof": [
+    "backend/app/security/tokens.py",
+    "backend/app/api/v1/auth.py"
+   ]
+  },
+  {
+   "id": "V8",
+   "name": "Authorization",
+   "status": "done",
+   "how": "Every status change and every ticket view is decided by OPA (role + department); sensitive tickets: officer-only, 3 locks; admin sees no content",
+   "proof": [
+    "policies/rego/access.rego",
+    "policies/rego/transition.rego",
+    "policies/tests/"
+   ]
+  },
+  {
+   "id": "V9",
+   "name": "Self-contained Tokens",
+   "status": "done",
+   "how": "EdDSA (Ed25519) JWTs with key ID; algorithm fixed server-side; tokens with alg=none are rejected (tested)",
+   "proof": [
+    "backend/app/security/tokens.py",
+    "tests/scenarios/test_live_core.py"
+   ]
+  },
+  {
+   "id": "V10",
+   "name": "OAuth and OIDC",
+   "status": "n/a",
+   "how": "No OAuth/OIDC provider is used (citizens use mobile OTP; staff use password + TOTP)",
+   "proof": []
+  },
+  {
+   "id": "V11",
+   "name": "Cryptography",
+   "status": "done",
+   "how": "Ed25519 signatures; Fernet (AES-128-CBC + HMAC) field encryption with key rotation list; HMAC-SHA256 lookups and webhooks; keys only in env files",
+   "proof": [
+    "backend/app/security/encryption.py",
+    "backend/app/security/signing_keys.py",
+    "backend/app/security/webhook_signing.py"
+   ]
+  },
+  {
+   "id": "V12",
+   "name": "Secure Communication",
+   "status": "done",
+   "how": "TLS everywhere via Caddy (Let's Encrypt); AI worker link uses mutual TLS + token on its own port; Postgres/OPA/n8n only on the private network",
+   "proof": [
+    "infra/caddy/Caddyfile",
+    "backend/app/api/v1/worker.py",
+    "infra/docker/docker-compose.yml"
+   ]
+  },
+  {
+   "id": "V13",
+   "name": "Configuration",
+   "status": "done",
+   "how": "Secrets never in Git (.env ignored, gitleaks in CI); non-root containers; pinned image versions; ops screens behind login + IP allow-list",
+   "proof": [
+    ".gitignore",
+    "backend/Dockerfile",
+    "infra/docker/docker-compose.yml"
+   ]
+  },
+  {
+   "id": "V14",
+   "name": "Data Protection",
+   "status": "done",
+   "how": "Mobile numbers + identity details encrypted at rest; masked on screen and in traces; minimal webhook payloads; encrypted nightly backups",
+   "proof": [
+    "backend/app/observability/pii_masking.py",
+    "backend/app/integrations/n8n_client.py",
+    "infra/deploy/backup.sh"
+   ]
+  },
+  {
+   "id": "V15",
+   "name": "Secure Coding and Architecture",
+   "status": "done",
+   "how": "Government Core has no AI inside; OPA fail-closed; one transaction per step; dependency audit (pip-audit) and SAST (Semgrep, ruff-bandit) in CI",
+   "proof": [
+    "backend/app/core/",
+    "ruff.toml",
+    ".github/workflows/ci.yml"
+   ]
+  },
+  {
+   "id": "V16",
+   "name": "Security Logging and Error Handling",
+   "status": "done",
+   "how": "Append-only hash-chained audit log with Ed25519 checkpoints; failed logins, denials and every AI step audited; no stack traces to users",
+   "proof": [
+    "backend/app/core/audit_chain.py",
+    "backend/app/database/migrations/versions/0002_core_tables.py"
+   ]
+  },
+  {
+   "id": "V17",
+   "name": "WebRTC",
+   "status": "n/a",
+   "how": "Voice uses HTTPS/WebSocket upload, not WebRTC",
+   "proof": []
+  }
+ ]
 }

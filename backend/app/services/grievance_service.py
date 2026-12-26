@@ -25,7 +25,7 @@ from app.database.models import (
     TrackingLink,
 )
 from app.security import encryption, passwords, tracking_links
-from app.services import identity_masking, priority_service
+from app.services import identity_masking, priority_service, sla_service
 
 PUBLIC_STATUS_LABEL = {
     "SUBMITTED": "Received", "ROUTED": "Sent to department", "HUMAN_REVIEW": "Under officer review",
@@ -236,7 +236,8 @@ async def dispute(db: AsyncSession, grievance_id: str, citizen_id: str | None, r
     result = await sm.transition(
         db, grievance_id, sm.Status.REOPENED, sm.Actor(role="CITIZEN", id=citizen_id),
         reason=f"Dispute: {reason[:300]}",
-        updates={"escalation_level": lambda g: g.escalation_level + 1, "citizen_confirmed_resolution": False},
+        updates={"escalation_level": lambda g: min(sla_service.MAX_ESCALATION, g.escalation_level + 1),
+                 "citizen_confirmed_resolution": False},
         extra_events=[("grievance.escalated", {"reason": "citizen dispute"})],
     )
     return result.grievance

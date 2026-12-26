@@ -10,7 +10,7 @@ Protocol (JSON over WebSocket):
     worker -> hub   {"type": "result", "id", "ok": true, "data": {...}}  or  {..., "ok": false, "error"}
     worker -> hub   {"type": "health", "gpu": {...}, "busy": n}          (every few seconds)
 
-Jobs go to the least busy worker that has the capability. A worker that stops sending health for 15 s is dropped.
+Jobs go to the least busy worker that has the capability. A worker that stops sending health for 30 s is dropped.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 log = logging.getLogger(__name__)
-STALE_SECONDS = 15
+STALE_SECONDS = 30  # a busy laptop may delay its health message; 30 s avoids false "offline"
 
 
 class WorkerUnavailable(Exception):
@@ -42,6 +42,7 @@ class Worker:
     pending: dict[str, asyncio.Future] = field(default_factory=dict)
     done: int = 0
     failed: int = 0
+    backup: bool = False  # the server's CPU worker: used only when no laptop GPU worker can take the job
 
     @property
     def alive(self) -> bool:
@@ -90,12 +91,15 @@ class Hub:
         w.pending.clear()
 
     # ---- jobs ----
-    def pick(self, capability: str) -> Worker | None:
-        ready = [w for w in self.workers.values() if w.alive and capability in w.capabilities]
-        return min(ready, key=lambda w: len(w.pending)) if ready else None
+    def pick(self, capability: str, exclude: frozenset[str] = frozenset()) -> Worker | None:
+        """Laptop GPU workers first (least busy), the server CPU backup worker only after them."""
+        ready = [w for w in self.workers.values()
+                 if w.alive and capability in w.capabilities and w.worker_id not in exclude]
+        return min(ready, key=lambda w: (w.backup, len(w.pending))) if ready else None
 
-    async def call(self, capability: str, body: dict, timeout: float) -> tuple[dict, str]:
-        w = self.pick(capability)
+    async def call(self, capability: str, body: dict, timeout: float,
+                   exclude: frozenset[str] = frozenset()) -> tuple[dict, str]:
+        w = self.pick(capability, exclude)
         if w is None:
             raise WorkerUnavailable(f"no worker online for {capability}")
         job_id = uuid.uuid4().hex
@@ -115,7 +119,8 @@ class Hub:
             w.pending.pop(job_id, None)
 
     def status(self) -> list[dict]:
-        return [{"worker_id": w.worker_id, "online": w.alive, "capabilities": sorted(w.capabilities),
+        return [{"worker_id": w.worker_id, "online": w.alive, "backup": w.backup,
+                 "capabilities": sorted(w.capabilities),
                  "models": w.models, "gpu": w.gpu, "busy": len(w.pending), "done": w.done, "failed": w.failed,
                  "connected_seconds": int(time.time() - w.connected_at),
                  "cert_fingerprint": (w.cert_fingerprint[:16] + "...") if w.cert_fingerprint else None}

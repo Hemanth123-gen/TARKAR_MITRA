@@ -9,7 +9,7 @@ from app.core import idempotency
 from app.core import state_machine as sm
 from app.core.unit_of_work import UnitOfWork
 from app.database.models import Category, Department, Grievance
-from app.dependencies import CitizenClaims, DbSession, require_roles
+from app.dependencies import CitizenClaims, Credentials, DbSession, current_staff, require_roles
 from app.observability import tracing
 from app.schemas.grievance import (
     DraftConfirm,
@@ -26,6 +26,7 @@ from app.services import grievance_service as svc
 
 router = APIRouter(prefix="/grievances", tags=["grievances"])
 STAFF = require_roles("OFFICER", "SENSITIVE_OFFICER", "SUPERVISOR", "ADMIN")
+WALK_IN_ROLES = ("OFFICER", "SENSITIVE_OFFICER", "SUPERVISOR")
 
 
 async def _department_name(db, department_id: str | None) -> str | None:
@@ -54,6 +55,11 @@ async def create_draft(body: DraftIn, request: Request, db: DbSession):
     await rate_limit.enforce(db, f"draft:ip:{rate_limit.client_ip(request)}", get_settings().submit_limit_per_ip, 600)
     await db.rollback()
     view = await confirmation.start_draft(body.text, body.language, body.channel)
+    return await draft_out(db, view)
+
+
+async def draft_out(db, view: confirmation.DraftView) -> DraftOut:
+    """The draft the citizen checks. Shared by typed complaints and the voice gateway."""
     category = await db.get(Category, view.draft["category_id"])
     d = view.draft
     return DraftOut(
@@ -107,10 +113,17 @@ async def confirm_draft(draft_id: str, body: DraftConfirm, request: Request, db:
 
 @router.post("", response_model=GrievanceCreated, status_code=201)
 async def create_grievance(
-    body: GrievanceCreate, request: Request, db: DbSession,
+    body: GrievanceCreate, request: Request, db: DbSession, creds: Credentials,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ):
-    """Citizen submits a CONFIRMED complaint. No login needed (rate-limited)."""
+    """Citizen submits a CONFIRMED complaint. No login needed (rate-limited).
+
+    WALK_IN (no name/mobile needed, PIN receipt) is entered by staff at the office counter, so it needs a staff login.
+    """
+    if body.channel == "WALK_IN":
+        staff = await current_staff(creds)
+        if staff.get("role") not in WALK_IN_ROLES:
+            raise HTTPException(status_code=403, detail="Walk-in complaints are entered by office staff")
     key = idempotency.validate_key(idempotency_key)
     s = get_settings()
     await rate_limit.enforce(db, f"submit:ip:{rate_limit.client_ip(request)}", s.submit_limit_per_ip, 600)

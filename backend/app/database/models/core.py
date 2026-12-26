@@ -364,3 +364,23 @@ class DepartmentInbox(Base):
     grievance_id: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
     payload: Mapped[dict] = mapped_column(JSONB)
     received_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class VoiceRecording(Base):
+    """A citizen's spoken turn, kept ENCRYPTED so an officer can re-check the transcript.
+    Deleted automatically after 30 days (privacy notice; scheduler job voice_retention)."""
+
+    __tablename__ = "voice_recordings"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    session_id: Mapped[str] = mapped_column(String(32), index=True)
+    turn: Mapped[int] = mapped_column(SmallInteger)
+    draft_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    grievance_id: Mapped[str | None] = mapped_column(ForeignKey("grievances.grievance_id"), nullable=True, index=True)
+    language: Mapped[str] = mapped_column(String(5))
+    seconds: Mapped[float] = mapped_column(Numeric(6, 2))
+    audio_enc: Mapped[str] = mapped_column(Text)           # encrypted base64 PCM16 16 kHz mono
+    transcript_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    stt_engine: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now(), index=True)
+

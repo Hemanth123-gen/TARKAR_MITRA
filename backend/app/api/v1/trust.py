@@ -158,7 +158,7 @@ async def failure_test(db: DbSession, user: Annotated[dict, Depends(LEADS)]):
                                  "status_change": allowed.outcome},
                     "passed": gate.outcome == "HUMAN_REVIEW" and allowed.outcome is not True})
 
-    live = {"gpu_worker_online": any(w["online"] for w in hub.status()),
+    live = {"gpu_worker_online": any(w["online"] and not w.get("backup") for w in hub.status()),
             "cpu_backup": (await inference_gateway.backup_status())["ready"]}
     passed = all(x["passed"] for x in results)
     async with UnitOfWork(db) as uow:

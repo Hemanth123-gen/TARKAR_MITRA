@@ -1,0 +1,41 @@
+# Voice pipeline
+
+Citizens can speak their complaint in Marathi, Hindi or English on the web app (`/chat`, mic button).
+Rule from the plan: **the reply voice never waits for the LLM.** The next question is chosen by plain code and
+played from pre-recorded audio; the AI only builds the draft, in parallel, which the citizen checks on screen.
+
+## Flow for one turn
+
+| Step | Where | What |
+|---|---|---|
+| 1 | Browser | Mic → AudioWorklet → 16 kHz mono PCM16, 20 ms frames → WebSocket `/api/v1/voice/session?lang=` (echo cancellation on) |
+| 2 | Server (API) | **Silero VAD v6.3** marks speech (32 ms windows, < 1 ms each) |
+| 3 | Server | After 600 ms of silence **Smart Turn v3.2** (Marathi + Hindi supported) checks if the sentence is finished; again at 900 / 1200 ms (600 ms, not 200 ms, because people pause ~0.3 s between sentences of one complaint: 22 of 45 test clips were cut at 200 ms, 1 of 45 at 600 ms); forced end at 1500 ms; or the citizen presses "done" |
+| 4 | Server | **Instant acknowledgement** ("ठीक आहे") from the audio cache: the first sound of the reply |
+| 5 | Worker hub | Speech-to-text on the **laptop worker** (mTLS link): **IndicConformer 600M** (int8, own loader, Marathi/Hindi) or **faster-whisper small** (int8, English, with a Nanded place-name hint). If the laptop is off: the **server CPU backup worker** (same models). If neither: "please type" |
+| 6 | Server | `dialogue_manager.py` (no LLM) asks only for what is missing: problem → place (taluka/village/ward) → since when; each at most once; max 4 turns |
+| 7 | Server | Next question played from the audio cache (24 clips, Indic Parler-TTS, generated once) |
+| 8 | Server | Last turn: "please check the details on screen" + the Intake agent builds the **same draft as a typed complaint**; the citizen confirms it |
+
+Dynamic text (rare, e.g. a ticket number) uses **Piper** voices (mr_IN google, hi_IN rohan, en_US lessac) through
+sherpa-onnx 1.13.8 on the server CPU.
+
+## Privacy and safety
+- Each turn's audio + transcript is stored **encrypted** (`voice_recordings`), linked to the ticket on confirm and
+  **deleted after 30 days** by the hourly `voice_retention` job (audited, uses the demo clock).
+- Audio goes only to our own workers over mTLS; nothing is sent to any outside service.
+- Only our own site may open the voice line (Origin check); sessions are rate-limited per IP; frames, turns and
+  session length are capped.
+- Speech-to-text loads models from the local copy first (no internet call at start-up).
+
+## Measured (tests/voice/run_voice_eval.py, 45 clips streamed in real time)
+See `tests/voice/results/voice_eval.json` after a run. Test set: 30 real human clips (Google FLEURS, CC-BY 4.0)
+for accuracy + 15 generated complaint clips (Indic Parler-TTS, some with road/fan noise) for the full flow.
+Latency is measured on the server from the citizen's last speech frame; the network to the phone (~25–45 ms from
+Nanded to Mumbai) and playback start come on top.
+
+## Files
+`backend/app/voice/` (vad, smart_turn, gateway, dialogue_manager, stt, tts, audio_cache, prompts, websocket),
+`backend/app/api/v1/voice.py`, `ai-worker/worker/stt/`, `cpu-worker/`, `scripts/generate_prompt_audio.py`,
+`scripts/fetch_voice_models.py`, `scripts/voice_testset/build_testset.py`, `tests/unit/test_voice.py`,
+`tests/scenarios/test_live_voice.py`.
