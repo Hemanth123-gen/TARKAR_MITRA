@@ -2,6 +2,7 @@
 import uuid
 from datetime import datetime
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -18,7 +19,6 @@ from sqlalchemy import (
     func,
     text,
 )
-from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -266,7 +266,9 @@ class Job(Base):
     created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
 
-    __table_args__ = (Index("ix_job_queue_pick", "priority", "available_at", postgresql_where=text("status = 'QUEUED'")),)
+    __table_args__ = (
+        Index("ix_job_queue_pick", "priority", "available_at", postgresql_where=text("status = 'QUEUED'")),
+    )
 
 
 class RateLimitCounter(Base):
