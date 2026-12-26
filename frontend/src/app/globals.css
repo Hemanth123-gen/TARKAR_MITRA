@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+/* Self-hosted Noto Sans Devanagari (SIL OFL 1.1, see /fonts/OFL.txt). Variable weight 100-900. */
+@font-face {
+  font-family: "Noto Sans Devanagari";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/fonts/noto-sans-devanagari-devanagari-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF,
+    U+11B00-11B09;
+}
+@font-face {
+  font-family: "Noto Sans Devanagari";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/fonts/noto-sans-devanagari-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@theme {
+  --font-sans: "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  /* Government-calm palette. All text colours below pass WCAG AA on white. */
+  --color-brand-50: #eef6f3;
+  --color-brand-100: #d5eae2;
+  --color-brand-600: #0f6b4f; /* 6.6:1 on white */
+  --color-brand-700: #0b5640;
+  --color-brand-800: #08412f;
+  --color-saffron-50: #fff6ec;
+  --color-saffron-100: #ffe8cc;
+  --color-saffron-500: #f29d38; /* accent stripe only, not for text */
+  --color-saffron-700: #9a4a00; /* 6.0:1 on white */
+  --color-ink: #1b1f24;
+  --color-muted: #4b5563; /* 7.5:1 on white */
+}
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  @apply bg-white text-ink antialiased;
+  font-family: var(--font-sans);
+  font-size: 1.0625rem; /* 17px base: easier for elderly readers */
+  line-height: 1.6;
+}
+
+/* Visible keyboard focus everywhere */
+:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+@utility btn {
+  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-base font-semibold
+    transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+}
+
+@utility btn-primary {
+  @apply btn bg-brand-600 text-white hover:bg-brand-700;
+}
+
+@utility btn-secondary {
+  @apply btn border-2 border-brand-600 bg-white text-brand-700 hover:bg-brand-50;
+}
+
+@utility btn-danger {
+  @apply btn bg-red-700 text-white hover:bg-red-800;
+}
+
+@utility btn-ghost {
+  @apply btn text-brand-700 underline-offset-4 hover:underline;
+}
+
+@utility btn-sm {
+  @apply min-h-11 px-3 py-1.5 text-sm;
+}
+
+@utility card {
+  @apply rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6;
+}
+
+@utility field-label {
+  @apply mb-1 block font-semibold text-ink;
+}
+
+@utility field {
+  @apply block min-h-12 w-full rounded-lg border-2 border-gray-400 bg-white px-3 py-2 text-base text-ink
+    placeholder:text-gray-500 focus:border-brand-600;
+}
+
+@utility field-hint {
+  @apply mt-1 text-sm text-muted;
+}
+
+@utility field-error {
+  @apply mt-1 text-sm font-semibold text-red-700;
+}
+
+@utility ai-badge {
+  @apply inline-flex items-center gap-1 rounded-md border border-saffron-700 bg-saffron-50 px-2 py-0.5 text-sm
+    font-semibold text-saffron-700;
+}
+
+@utility table-wrap {
+  @apply w-full overflow-x-auto rounded-lg border border-gray-200;
+}
+
+@utility data-table {
+  @apply w-full border-collapse text-left text-sm;
+}
+
+@layer components {
+  .data-table th {
+    @apply sticky top-0 bg-gray-100 px-3 py-2 font-semibold whitespace-nowrap text-ink;
+  }
+  .data-table td {
+    @apply border-t border-gray-200 px-3 py-2 align-top;
+  }
+}
+
+.sr-only-focusable:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

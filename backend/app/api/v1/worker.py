@@ -74,10 +74,12 @@ async def connect(ws: WebSocket):
             return
         worker = Worker(worker_id=worker_id, send=send, capabilities=caps,
                         models=[str(m)[:80] for m in (hello.get("models") or [])][:20],
-                        cert_fingerprint=fingerprint, gpu=hello.get("gpu") or {})
+                        cert_fingerprint=fingerprint, gpu=hello.get("gpu") or {},
+                        backup=hello.get("role") == "cpu-backup")
         hub.register(worker)
         await _audit("AI_WORKER_CONNECTED", worker_id,
-                     f"GPU worker {worker_id} connected (cert {fingerprint[:16]}..., capabilities {sorted(caps)})")
+                     f"{'CPU backup' if worker.backup else 'GPU'} worker {worker_id} connected "
+                     f"(cert {fingerprint[:16]}..., capabilities {sorted(caps)})")
         await send({"type": "welcome", "worker_id": worker_id})
         while True:
             raw = await ws.receive_text()
@@ -91,7 +93,8 @@ async def connect(ws: WebSocket):
         if worker is not None:
             hub.unregister(worker.worker_id, worker)
             await _audit("AI_WORKER_DISCONNECTED", worker.worker_id,
-                         f"GPU worker {worker.worker_id} disconnected after {worker.done} jobs")
+                         f"{'CPU backup' if worker.backup else 'GPU'} worker {worker.worker_id} "
+                         f"disconnected after {worker.done} jobs")
         if ws.client_state != WebSocketState.DISCONNECTED:
             try:
                 await ws.close()

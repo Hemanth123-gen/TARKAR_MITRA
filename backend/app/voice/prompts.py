@@ -1,0 +1,42 @@
+"""The fixed spoken prompts (questions chosen by code, never by the LLM). Played instantly from the audio cache.
+
+The WAV files in audio_cache/<lang>/<key>.wav are generated once with AI4Bharat Indic Parler-TTS by
+scripts/generate_prompt_audio.py. Marathi/Hindi wording: to be reviewed by a native speaker (marked "review").
+"""
+from __future__ import annotations
+
+PROMPTS: dict[str, dict[str, str]] = {
+    "mr": {  # review
+        "greet": "नमस्कार! तुमची तक्रार सांगा.",
+        "ack": "ठीक आहे.",
+        "ask_place": "हे कोणत्या गावात किंवा तालुक्यात आहे?",
+        "ask_since": "ही अडचण कधीपासून आहे?",
+        "ask_problem": "कृपया अडचण थोडी अधिक सविस्तर सांगा.",
+        "check_screen": "धन्यवाद. कृपया स्क्रीनवरील तपशील तपासा.",
+        "not_heard": "माफ करा, ऐकू आले नाही. कृपया पुन्हा सांगा.",
+        "type_instead": "कृपया तुमची तक्रार स्क्रीनवर टाईप करा.",
+    },
+    "hi": {  # review
+        "greet": "नमस्ते! अपनी शिकायत बताइए.",
+        "ack": "ठीक है.",
+        "ask_place": "यह किस गाँव या तालुका में है?",
+        "ask_since": "यह समस्या कब से है?",
+        "ask_problem": "कृपया समस्या थोड़ा और विस्तार से बताइए.",
+        "check_screen": "धन्यवाद. कृपया स्क्रीन पर दिया विवरण जाँच लीजिए.",
+        "not_heard": "माफ़ कीजिए, सुनाई नहीं दिया. कृपया फिर से बोलिए.",
+        "type_instead": "कृपया अपनी शिकायत स्क्रीन पर टाइप कीजिए.",
+    },
+    "en": {
+        "greet": "Namaste! Please tell me your complaint.",
+        "ack": "Okay.",
+        "ask_place": "Which village or taluka is this in?",
+        "ask_since": "Since when has this problem been there?",
+        "ask_problem": "Please tell me a little more about the problem.",
+        "check_screen": "Thank you. Please check the details on your screen.",
+        "not_heard": "Sorry, I could not hear that. Please say it again.",
+        "type_instead": "Please type your complaint on the screen.",
+    },
+}
+
+# Indic Parler-TTS speaker per language (named speakers from the model card): a calm, clear voice.
+SPEAKER = {"mr": "Sunita", "hi": "Divya", "en": "Mary"}

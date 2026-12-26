@@ -18,13 +18,16 @@ from app.api.v1 import (
     incidents,
     public,
     search,
+    staff,
     status,
     trust,
+    voice,
     webhooks,
     worker,
 )
 
 api_router = APIRouter(prefix="/api/v1")
 for module in (health, auth, categories, departments, search, grievances, status, assignments, disputes,
-               duplicates, incidents, audit, trust, worker, alerts, features, demo, webhooks, public, citizen_email):
+               duplicates, incidents, audit, trust, worker, alerts, features, demo, webhooks, public, citizen_email,
+               voice, staff):
     api_router.include_router(module.router)

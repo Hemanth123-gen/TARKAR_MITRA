@@ -38,7 +38,7 @@ New laptop or lost certificate: `backend/.venv/Scripts/python scripts/make_worke
 | Public status page (read-only) | `https://status.<site>/` - only the page is public; dashboard, login and socket return 404 |
 | API docs | `https://<site>/api/docs` |
 
-Uptime Kuma setup is scripted and safe to repeat (SQLite database, admin account, 6 monitors every 60 s:
+Uptime Kuma setup is scripted and safe to repeat (SQLite database, admin account, 7 monitors every 60 s:
 public HTTPS, API + database, OPA, n8n, CPU backup Ollama, GPU worker keyword `"gpu_worker":"online"`,
 plus the public status page). Open the tunnel above, then from the repo root:
 `uv run --no-project --with "python-socketio[client]==5.14.0" python scripts/setup_uptime_kuma.py <site>`.

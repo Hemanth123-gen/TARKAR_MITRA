@@ -41,8 +41,9 @@ async def run_forever(cfg: Config, models: ModelManager) -> None:
 
 async def _session(cfg: Config, models: ModelManager) -> None:
     await models.refresh()
+    # ping_timeout 60 s: a busy laptop (speech-to-text + LLM on the CPU) must not drop the link mid-job
     async with websockets.connect(cfg.server_url, ssl=tls_context(cfg), open_timeout=15, ping_interval=20,
-                                  max_size=16 * 1024 * 1024,
+                                  ping_timeout=60, max_size=16 * 1024 * 1024,
                                   additional_headers={"Authorization": f"Bearer {cfg.token}"}) as ws:
         lock = asyncio.Lock()
 
@@ -51,6 +52,7 @@ async def _session(cfg: Config, models: ModelManager) -> None:
                 await ws.send(json.dumps(msg))
 
         await send({"type": "hello", "worker_id": cfg.worker_id, "capabilities": models.capabilities(),
+                    "role": cfg.role,
                     "models": models.available, "gpu": health.gpu()})
         welcome = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))
         log.info("connected to server as %s", welcome.get("worker_id"))

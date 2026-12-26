@@ -20,6 +20,7 @@ from app.database.models.core import (
     RefreshToken,
     StaffUser,
     TrackingLink,
+    VoiceRecording,
 )
 from app.database.models.reference import Category, DatasetLoad, Department, GrievanceHistory
 
@@ -29,4 +30,5 @@ __all__ = [
     "Department", "Grievance", "GrievanceHistory", "GrievanceStatusHistory", "IdempotencyKey", "IncidentGroup",
     "IncidentGroupMember", "Job",
     "OtpChallenge", "OutboxEvent", "RateLimitCounter", "RefreshToken", "StaffUser", "TrackingLink",
+    "VoiceRecording",
 ]

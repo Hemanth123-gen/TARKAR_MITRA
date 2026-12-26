@@ -1,17 +1,18 @@
 """Search complaints and relevant knowledge.
 
 Step 2: keyword + filter search over the 800 historical cases.
-Step 3 puts this behind officer login; Step 5 adds meaning-based search (bge-m3 + pgvector).
+Staff login required (officers, supervisors). Step 5 adds meaning-based search (bge-m3 + pgvector).
 """
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.database.repositories import reference_repository as repo
-from app.dependencies import DbSession
+from app.dependencies import DbSession, require_roles
 from app.schemas.reference import HistoryPage
 
-router = APIRouter(prefix="/search", tags=["search"])
+router = APIRouter(prefix="/search", tags=["search"],
+                   dependencies=[Depends(require_roles("OFFICER", "SENSITIVE_OFFICER", "SUPERVISOR"))])
 
 
 @router.get("/history", response_model=HistoryPage)

@@ -15,11 +15,12 @@ from app.agents.memory import embeddings
 from app.core import audit_chain, job_queue
 from app.database.connection import get_sessionmaker
 from app.security import rate_limit
-from app.services import feature_flags, inference_gateway, sla_service
+from app.services import feature_flags, inference_gateway, sla_service, voice_retention
 
 log = logging.getLogger(__name__)
 
 LOCK_CHECKPOINT, LOCK_REAPER, LOCK_CLEANUP, LOCK_EMBED, LOCK_SLA = 7_101, 7_102, 7_103, 7_104, 7_105
+LOCK_VOICE = 7_106
 
 
 async def _with_lock(lock_id: int, work) -> None:
@@ -53,6 +54,22 @@ async def embed_missing() -> None:
             await embeddings.backfill(db)
         finally:
             await db.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": LOCK_EMBED})
+            await db.commit()
+
+
+async def voice_cleanup() -> None:
+    """Delete voice recordings older than 30 days (privacy notice)."""
+    async with get_sessionmaker()() as db:
+        got = await db.scalar(text("SELECT pg_try_advisory_lock(:id)"), {"id": LOCK_VOICE})
+        await db.commit()
+        if not got:
+            return
+        try:
+            removed = await voice_retention.purge(db)
+            if removed:
+                log.info("voice retention: %s recording(s) deleted", removed)
+        finally:
+            await db.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": LOCK_VOICE})
             await db.commit()
 
 
@@ -100,4 +117,6 @@ def build_scheduler() -> AsyncIOScheduler:
                       next_run_time=datetime.now(UTC) + timedelta(seconds=3))
     scheduler.add_job(warm_backup, "interval", minutes=5, id="warm_backup", max_instances=1,
                       next_run_time=datetime.now(UTC) + timedelta(seconds=10))
+    scheduler.add_job(voice_cleanup, "interval", hours=1, id="voice_retention", max_instances=1,
+                      next_run_time=datetime.now(UTC) + timedelta(seconds=40))
     return scheduler

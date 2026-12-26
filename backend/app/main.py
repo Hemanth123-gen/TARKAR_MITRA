@@ -18,6 +18,22 @@ from app.services import job_runner
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 
+def _warm_voice() -> None:
+    """Load the voice models once so the first caller does not wait ~1 s (a missing voice is simply skipped)."""
+    try:
+        import numpy as np
+
+        from app.voice import smart_turn, tts, vad
+
+        vad.SileroVAD().probabilities(np.zeros(1024, dtype=np.float32))
+        smart_turn.turn_complete_probability(np.zeros(16000, dtype=np.float32))
+        for lang in ("mr", "hi", "en"):
+            if tts.available(lang):
+                tts.synthesize("नमस्कार", lang)
+    except Exception:  # noqa: BLE001 - voice is optional; typing always works
+        logging.getLogger(__name__).warning("voice warm-up failed", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     stop = asyncio.Event()
@@ -26,6 +42,7 @@ async def lifespan(_: FastAPI):
     scheduler = build_scheduler()
     scheduler.start()
     await checkpoints.open_saver()
+    asyncio.create_task(asyncio.to_thread(_warm_voice))  # voices + VAD/turn models load in the background
     yield
     scheduler.shutdown(wait=False)
     await checkpoints.close_saver()

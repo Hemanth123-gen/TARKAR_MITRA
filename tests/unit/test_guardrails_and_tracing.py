@@ -53,3 +53,20 @@ def test_self_hosted_trace_links_use_the_public_address(monkeypatch):
     monkeypatch.setattr(tracing, "get_settings", lambda: SimpleNamespace(
         langfuse_base_url="http://langfuse-web:3000", langfuse_public_url=""))
     assert tracing.trace_url("abc").startswith("http://langfuse-web:3000/")
+
+
+def test_gpu_status_does_not_count_the_server_cpu_backup_worker(monkeypatch):
+    """The server's cpu-worker is always connected; /health/ai and the Kuma check must still show the laptop."""
+    import asyncio
+
+    from app.api.v1 import health
+
+    async def backup_ok():
+        return {"ready": True}
+
+    monkeypatch.setattr(health.inference_gateway, "backup_status", backup_ok)
+    monkeypatch.setattr(health.hub, "status", lambda: [{"worker_id": "server-cpu", "online": True, "backup": True}])
+    assert asyncio.run(health.ai()) == {"gpu_worker": "offline", "cpu_backup": "ready", "mode": "cpu-backup"}
+    monkeypatch.setattr(health.hub, "status", lambda: [{"worker_id": "server-cpu", "online": True, "backup": True},
+                                                       {"worker_id": "laptop", "online": True, "backup": False}])
+    assert asyncio.run(health.ai())["gpu_worker"] == "online"

@@ -13,13 +13,14 @@ import uuid
 from dataclasses import dataclass, replace
 
 from langgraph.types import Command
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.memory import embeddings
 from app.core import job_queue
 from app.core.unit_of_work import UnitOfWork
-from app.database.models import Category, Grievance, IdempotencyKey
+from app.database.models import Category, Grievance, IdempotencyKey, VoiceRecording
 from app.graph.workflow import get_workflow
 from app.observability import langfuse as lf
 from app.observability import tracing
@@ -99,8 +100,16 @@ async def confirm_draft(db: AsyncSession, draft_id: str, *, edits: dict, citizen
         people_affected=draft["people_affected"], vulnerability=draft["vulnerability"],
         sentiment=draft["sentiment"], danger_words=draft["danger_words"], confidence=llm_conf,
     )
+    if keep and data.summary:
+        # several problems in one complaint: index the MAIN ticket by its own problem, not the whole text,
+        # so its similar cases and duplicate checks are about that problem only (parts do the same)
+        data.embedding = await embeddings.embed_one(data.summary)
     created = await svc.create_ticket(db, data, trace_id=values.get("trace_id"))
     gid = created.grievance.grievance_id
+    if data.channel == "VOICE":  # the encrypted voice turns now belong to this ticket (30-day retention)
+        async with UnitOfWork(db):
+            await db.execute(update(VoiceRecording).where(VoiceRecording.draft_id == draft_id)
+                             .values(grievance_id=gid))
     parts = await _create_parts(db, data, gid, [offered[c] for c in keep], main_category=data.category_id)
     await db.rollback()
     final = await wf.ainvoke(Command(resume={"grievance_id": gid, "llm_confidence": llm_conf}), _config(draft_id))

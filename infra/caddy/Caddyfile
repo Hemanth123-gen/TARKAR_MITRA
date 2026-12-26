@@ -1,4 +1,4 @@
-# Routes HTTPS traffic to the backend (frontend is added in the last step).
+# Routes HTTPS traffic: /api/* to the backend, everything else to the web app.
 # SITE_ADDRESS = localhost on the laptop, our public DNS name on the server.
 
 # ---- Public site (443): citizens, officers, judges ----
@@ -51,8 +51,9 @@
 		}
 	}
 
+	# Everything else: the web app (it sets its own strict nonce-based Content-Security-Policy)
 	handle {
-		respond "Takrar Mitra API is running. The web app is added in the final step." 200
+		reverse_proxy web:3000
 	}
 }
 
