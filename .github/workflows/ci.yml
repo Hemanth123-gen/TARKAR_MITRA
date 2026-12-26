@@ -21,8 +21,8 @@ jobs:
   lint-and-unit:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Python 3.12 + dependencies
         run: |
           uv venv --python 3.12 backend/.venv
@@ -35,8 +35,8 @@ jobs:
   opa-policies:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: open-policy-agent/setup-opa@v2
+      - uses: actions/checkout@v7.0.1
+      - uses: open-policy-agent/setup-opa@v2.4.0
         with:
           version: 1.23.3
       - name: OPA tests (100% coverage required)
@@ -49,8 +49,8 @@ jobs:
     needs: [lint-and-unit, opa-policies]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: "Test environment (fresh throw-away secrets, never real ones)"
         run: |
           uv venv --python 3.12 backend/.venv
@@ -75,8 +75,8 @@ jobs:
   security:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Dependency audit (pip-audit)
         run: |
           uvx pip-audit==2.10.1 -r backend/requirements.txt --strict
@@ -95,7 +95,7 @@ jobs:
             --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 takrar-api:ci
       - name: SBOM (Syft, SPDX)
         run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/syft:v1.58.0 takrar-api:ci -o spdx-json > sbom-api.spdx.json
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: sbom
           path: sbom-api.spdx.json
@@ -110,9 +110,9 @@ jobs:
       packages: write
       id-token: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -120,12 +120,12 @@ jobs:
       - id: meta
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/takrar-api" >> "$GITHUB_OUTPUT"
       - id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@v7.4.0
         with:
           context: backend
           push: true
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.image }}:${{ github.sha }}
-      - uses: sigstore/cosign-installer@v4
+      - uses: sigstore/cosign-installer@v4.1.4
       - name: Sign the image (keyless)
         run: cosign sign --yes "${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}"
