@@ -10,18 +10,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from app.core.talukas import TALUKAS
+
 MAX_TURNS = 4
 MAX_NOT_HEARD = 2
 
-# Nanded district talukas (dataset spellings) + Devanagari forms
-TALUKAS = {
-    "Ardhapur": ["ardhapur", "अर्धापूर", "अर्धापुर"], "Bhokar": ["bhokar", "भोकर"], "Biloli": ["biloli", "बिलोली"],
-    "Degloor": ["degloor", "deglur", "देगलूर", "देगलुर"], "Dharmabad": ["dharmabad", "धर्माबाद"],
-    "Hadgaon": ["hadgaon", "हदगाव", "हदगांव"], "Himayatnagar": ["himayatnagar", "हिमायतनगर"],
-    "Kandhar": ["kandhar", "कंधार", "कंधर"], "Kinwat": ["kinwat", "किनवट"], "Loha": ["loha", "लोहा"],
-    "Mahur": ["mahur", "माहूर", "माहुर"], "Mudkhed": ["mudkhed", "मुदखेड"], "Mukhed": ["mukhed", "मुखेड"],
-    "Naigaon": ["naigaon", "नायगाव", "नायगांव"], "Nanded": ["nanded", "नांदेड", "नान्देड"], "Umri": ["umri", "उमरी"],
-}
 # words that name a LOCATION an officer can find (a road or "near the market" alone is not enough)
 PLACE_WORDS = ["village", "ward", "colony", "nagar", "taluka", "tehsil",
                "गाव", "गावात", "गावा", "वार्ड", "प्रभाग", "नगर", "कॉलनी", "तालुका", "तालुक्यात",

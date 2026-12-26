@@ -8,9 +8,10 @@ from __future__ import annotations
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.intake import guardrails, prompts, service
+from app.agents.intake import gloss, guardrails, prompts, service
 from app.agents.intake.schemas import MAX_OTHER_ISSUES, IntakeDraft, OtherIssue, scan_danger_words
 from app.agents.result import AgentResult
+from app.core import talukas as taluka_names
 from app.services import inference_gateway
 from app.services.identity_masking import mask_text
 
@@ -22,7 +23,9 @@ async def run(db: AsyncSession, *, draft_id: str, text: str, language: str,
     masked = mask_text(text)
     keyword_danger = scan_danger_words(text)
     try:
-        answer = await inference_gateway.generate_json(ref["system"], prompts.user_message(masked, language),
+        # English meaning added in front of key Marathi/Hindi words (model input only; see gloss.py)
+        answer = await inference_gateway.generate_json(ref["system"],
+                                                       prompts.user_message(gloss.annotate(masked), language),
                                                        ref["schema"])
         raw = dict(answer.data)
         if raw.get("taluka") == "UNKNOWN":
@@ -52,6 +55,14 @@ async def run(db: AsyncSession, *, draft_id: str, text: str, language: str,
         draft.summary_en = guardrails.neutral_summary(ref["category_names"].get(draft.category_id),
                                                       draft.category_id, draft.locality, draft.taluka)
     draft.other_issues, extra_blocked = _clean_other_issues(draft, ref)
+    # Plain-code check of the place: if the model named a taluka the citizen did not write, but the citizen named
+    # exactly one other taluka, use the citizen's (and fix the AI summaries that repeat the wrong one).
+    right = taluka_names.correct(draft.taluka, text)
+    if right != draft.taluka:
+        wrong, draft.taluka = draft.taluka, right
+        draft.summary_en = taluka_names.fix_summary(draft.summary_en, wrong, right)
+        for o in draft.other_issues:
+            o.summary_en = taluka_names.fix_summary(o.summary_en, wrong, right)
     blocked = sorted(set(blocked) | set(extra_blocked))
     parts = f", other departments {[o.category_id for o in draft.other_issues]}" if draft.other_issues else ""
     summary = (f"Draft ready: category {draft.category_id}, severity {draft.severity}, urgency {draft.urgency}, "

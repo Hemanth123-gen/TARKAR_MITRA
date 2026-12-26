@@ -44,6 +44,7 @@ def int8_encoder_path(snapshot: Path) -> Path:
 class IndicConformer:
     def __init__(self, device: str | None = None, threads: int | None = None) -> None:
         import onnxruntime as ort
+        ort.disable_telemetry_events()  # nothing about our usage leaves the server
         import torch
 
         self.dir = snapshot_dir()

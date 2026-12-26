@@ -21,6 +21,7 @@ DIR = Path(__file__).parent / "models"
 @lru_cache
 def _session():
     import onnxruntime as ort
+    ort.disable_telemetry_events()  # nothing about our usage leaves the server
 
     so = ort.SessionOptions()
     so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.intake import prompts
 from app.agents.intake.schemas import ollama_schema
+from app.core import talukas as taluka_names
 from app.database.models import Category, GrievanceHistory
 
 _REF: dict = {}  # filled once per process; the Category Master changes only on a data reload
@@ -22,7 +23,7 @@ async def load_reference(db: AsyncSession) -> dict:
             "talukas": talukas,
             "system": prompts.SYSTEM.format(
                 categories="\n".join(f"{c.category_id} = {c.category}: {c.subcategory}" for c in cats),
-                talukas=", ".join(talukas)),
+                talukas=taluka_names.prompt_list(talukas)),
             "schema": ollama_schema([c.category_id for c in cats], talukas),
         })
     return _REF
