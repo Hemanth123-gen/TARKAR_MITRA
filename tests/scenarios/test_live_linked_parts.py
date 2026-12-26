@@ -18,6 +18,8 @@ def _multi_draft() -> dict:
     """The LLM decides; retry once with the same clear text if it returned a single problem."""
     for _ in range(2):
         d = draft(THREE_PROBLEMS)
+        if not d["ai_available"]:  # e.g. GitHub CI has no LLM: splitting needs the AI, so skip honestly
+            pytest.skip("no LLM available: the Intake agent cannot split complaints without it")
         if d["other_issues"]:
             return d
     pytest.fail("the Intake agent did not find the other problems in a clear 3-problem complaint")
