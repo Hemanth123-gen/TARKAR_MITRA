@@ -19,7 +19,8 @@ node_modules/
 out/
 
 # AI model weights and audio (downloaded by scripts/download_models.py)
-models/
+# top-level AI model files only (a bare "models/" also hid backend/app/database/models)
+/models/
 *.gguf
 *.onnx
 *.safetensors
