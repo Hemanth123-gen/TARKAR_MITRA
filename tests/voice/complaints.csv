@@ -1,0 +1,16 @@
+id,language,noise,speaker,expected_category,text
+mr01,mr,none,female_calm,C004,माझ्या गावात गेल्या पाच दिवसांपासून नळाला पाणी येत नाही. गाव लोहा तालुक्यातील कापशी आहे.
+mr02,mr,road,male_loud,C001,नांदेड शहरातील वजीराबाद रस्त्यावर मोठा खड्डा पडला आहे. रोज दुचाकीवाले पडत आहेत.
+mr03,mr,fan,female_old,C009,आमच्या गल्लीतील पथदिवा दहा दिवसांपासून बंद आहे. रात्री खूप अंधार असतो.
+mr04,mr,none,male_fast,C006,बाजारपेठेजवळ आठवडाभर कचरा उचलला नाही. खूप दुर्गंधी येत आहे.
+mr05,mr,road,female_calm,C011,प्राथमिक आरोग्य केंद्रात डॉक्टर येत नाहीत. मुखेड तालुका.
+hi01,hi,none,male_calm,C004,हमारे मोहल्ले में तीन दिन से पानी नहीं आ रहा है. देगलूर तालुका.
+hi02,hi,fan,female_fast,C008,नाली पूरी तरह भर गई है और गंदा पानी सड़क पर बह रहा है.
+hi03,hi,road,male_old,C001,बस स्टैंड के पास सड़क पर बड़ा गड्ढा है. कल एक बुजुर्ग गिर गए.
+hi04,hi,none,female_calm,C009,स्कूल के सामने की स्ट्रीट लाइट दो हफ्ते से बंद है.
+hi05,hi,fan,male_loud,C006,कचरा गाड़ी एक हफ्ते से नहीं आई. किनवट शहर.
+en01,en,none,female_calm,C004,There has been no water supply in our ward for four days. Ardhapur taluka.
+en02,en,road,male_fast,C001,A big pothole on the main road near the Hadgaon bus stand is causing accidents.
+en03,en,fan,female_old,C009,The street light outside the primary school has not worked for ten days.
+en04,en,none,male_calm,C006,Garbage has not been collected near the vegetable market for a week.
+en05,en,road,female_fast,C008,The drain is blocked and dirty water is flowing onto the road in Bhokar.

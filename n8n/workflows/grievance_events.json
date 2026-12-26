@@ -1,0 +1,97 @@
+{
+  "id": "TakrarEvents0001",
+  "name": "Takrar Mitra - grievance events to department work orders",
+  "active": true,
+  "nodes": [
+    {
+      "id": "1d1b35e5-691e-519a-b580-027b7ea29f5e",
+      "name": "Grievance event (signed)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "96f0e238-ff5b-5b68-a59e-33d0f0982731",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "takrar-events",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "c70b8463-f6c0-5999-b8fe-91d3b71db0de",
+      "name": "Verify signature + build work order",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Takrar Mitra: verify the signed event, build a work order, sign it for the department system.\n// No complaint text or citizen data is ever in these events (minimal payload by design).\nconst crypto = require('crypto');\nconst secret = $env.WEBHOOK_SECRET;\nif (!secret) throw new Error('WEBHOOK_SECRET not set');\nconst item = $input.first().json;\nconst body = item.body || {};\nconst header = (item.headers || {})['x-takrar-signature'] || '';\nconst parts = Object.fromEntries(header.split(',').map(p => p.split('=')));\nconst ts = parseInt(parts.t, 10);\nconst now = Math.floor(Date.now() / 1000);\nif (!ts || Math.abs(now - ts) > 300) throw new Error('missing or stale signature (replay protection)');\nconst raw = JSON.stringify(body);\nconst expected = crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');\nconst given = String(parts.v1 || '');\nif (given.length !== expected.length ||\n    !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(given))) throw new Error('bad signature');\n\nconst d = body.data || {};\nif (!d.department_id) throw new Error('event has no department');\nconst action = {\n  'grievance.routed': 'NEW_WORK_ORDER', 'grievance.assigned': 'WORK_ORDER_ASSIGNED',\n  'grievance.escalated': 'ESCALATION', 'grievance.reopened': 'REOPENED_BY_CITIZEN',\n  'grievance.resolved': 'MARKED_RESOLVED', 'grievance.closed': 'CLOSED',\n  'grievance.human_review': 'AWAITING_HUMAN_REVIEW',\n}[body.event_type] || 'UPDATE';\nconst out = {\n  event_id: body.event_id,\n  event_type: body.event_type,\n  grievance_id: d.grievance_id,\n  work_order: {\n    action,\n    ticket: d.grievance_id,\n    category_id: d.category_id,\n    priority: d.priority,\n    due: d.sla_due_at,\n    escalation_level: d.escalation_level,\n    location: d.sensitive ? 'restricted' : (d.taluka || 'see ticket'),\n    note: d.sensitive ? 'Sensitive case: details only in the restricted officer queue' : 'Open the ticket in Takrar Mitra',\n  },\n};\nconst outRaw = JSON.stringify(out);\nconst t2 = Math.floor(Date.now() / 1000);\nconst sig2 = `t=${t2},v1=` + crypto.createHmac('sha256', secret).update(`${t2}.${outRaw}`).digest('hex');\nreturn [{ json: { url: `http://api:8000/api/v1/webhooks/${encodeURIComponent(d.department_id)}`,\n                  raw: outRaw, signature: sig2 } }];\n"
+      }
+    },
+    {
+      "id": "3a898664-7414-53ee-9000-bb6a26715bca",
+      "name": "Send to department system",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Takrar-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.raw }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Grievance event (signed)": {
+      "main": [
+        [
+          {
+            "node": "Verify signature + build work order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature + build work order": {
+      "main": [
+        [
+          {
+            "node": "Send to department system",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {}
+}

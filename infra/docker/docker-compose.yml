@@ -1,0 +1,243 @@
+# Takrar Mitra - main services (laptop and Oracle ARM VM use the same file).
+# Every image below is multi-arch (amd64 + arm64) and pinned to a checked version.
+name: takrar
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    read_only: true            # certificates live in the caddy_data volume
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]   # only to listen on 80/443
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8443:8443"   # AI worker link: mutual TLS only (client certificate from our private CA)
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      OPS_USER: ${OPS_USER:-ops}
+      OPS_PASSWORD_HASH: ${OPS_PASSWORD_HASH:?set OPS_PASSWORD_HASH (see .env.example)}
+      OPS_ALLOW_CIDRS: ${OPS_ALLOW_CIDRS:-0.0.0.0/0 ::/0}
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../caddy/worker-ca.crt:/etc/caddy/worker-ca.crt:ro   # made by scripts/make_worker_certs.py
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [edge]
+
+  api:
+    build:
+      context: ../../backend
+    restart: unless-stopped
+    read_only: true            # nothing in the container can be modified at run time
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      # least-privilege user (app/database/roles.py): cannot alter the schema or edit/delete audit rows
+      DATABASE_URL: postgresql+asyncpg://${APP_DB_USER:-takrar_app}:${APP_DB_PASSWORD:?generate secrets first}@postgres:5432/${POSTGRES_DB:-takrar}
+      OPA_URL: http://opa:8181
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://localhost}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://localhost}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      TOKEN_SIGNING_KEY: ${TOKEN_SIGNING_KEY:?generate secrets first}
+      FIELD_ENCRYPTION_KEYS: ${FIELD_ENCRYPTION_KEYS:?generate secrets first}
+      LOOKUP_HASH_KEY: ${LOOKUP_HASH_KEY:?generate secrets first}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?generate secrets first}
+      WORKER_TOKEN: ${WORKER_TOKEN:-}   # empty = AI worker link switched off
+      SUBMIT_LIMIT_PER_IP: ${SUBMIT_LIMIT_PER_IP:-60}   # complaints per 10 min per IP (staging raises it for load tests)
+      TRACK_LIMIT_PER_IP: ${TRACK_LIMIT_PER_IP:-60}     # tracking-link lookups per 10 min per IP
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL-http://n8n:5678/webhook/takrar-events}
+      # AI models (Ollama). Laptop: host Ollama. Server: LLM_PRIMARY_URL empty, LLM_BACKUP_URL=http://ollama:11434
+      LLM_PRIMARY_URL: ${LLM_PRIMARY_URL-http://host.docker.internal:11434}
+      LLM_BACKUP_URL: ${LLM_BACKUP_URL-http://host.docker.internal:11434}
+      # Langfuse tracing: OFF while the keys are empty. Only masked data is sent.
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}
+    extra_hosts:
+      # Docker Desktop has this name built in; on a Linux server this line adds it.
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      opa:
+        condition: service_started
+    networks: [edge, internal]
+
+  # One-shot job: create/upgrade tables (Alembic), then load + verify the official CSVs.
+  migrate:
+    build:
+      context: ../../backend
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    command: ["sh", "-c", "alembic upgrade head && python -m app.graph.checkpoints --setup && python -m app.mock.csv_loader && python -m app.agents.policy.policy_data --out /opa-data && python -m app.database.roles"]
+    environment:
+      APP_DB_USER: ${APP_DB_USER:-takrar_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?generate secrets first}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-takrar}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-takrar}
+      SEEDS_DIR: /srv/seeds
+    volumes:
+      - ../../database/seeds:/srv/seeds:ro
+      - opa_data:/opa-data          # generated OPA data (from the official tables)
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [internal]
+
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-takrar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-takrar}
+      TZ: UTC
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [internal]   # private network only, never exposed to the internet
+
+  opa:
+    image: openpolicyagent/opa:1.23.3-static
+    restart: unless-stopped
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # --watch: reloads automatically when policies or generated data change
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--log-level=info", "--watch", "/policies", "/opa-data"]
+    volumes:
+      - ../../policies/rego:/policies:ro
+      - opa_data:/opa-data:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [internal]   # private network only
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MP_WEBROOT: /ops/mailpit/   # served by Caddy behind the ops login
+    ports:
+      - "127.0.0.1:8025:8025"   # web inbox: this machine only (Caddy login comes in Step 9)
+    networks: [edge, internal]   # edge is needed to publish the local-only port
+
+  # ---- n8n: turns grievance events into department work orders (signed both ways) ----
+  # One-shot: load our workflow from n8n/workflows (re-running updates it; same ID).
+  n8n-import:
+    image: n8nio/n8n:3.7.6
+    restart: "no"
+    entrypoint: ["sh", "-c", "n8n import:workflow --input=/workflows/grievance_events.json && n8n publish:workflow --id=TakrarEvents0001"]
+    environment: &n8n_env
+      GENERIC_TIMEZONE: UTC
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?generate secrets first}   # verifies our events, signs work orders
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"   # the Code node reads WEBHOOK_SECRET only
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto     # HMAC in the Code node; nothing else is allowed
+      N8N_DIAGNOSTICS_ENABLED: "false"        # no telemetry
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false"              # editor reached only via SSH tunnel on 127.0.0.1
+      N8N_HOST: localhost
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ../../n8n/workflows:/workflows:ro
+    networks: [internal]
+
+  n8n:
+    image: n8nio/n8n:3.7.6
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment: *n8n_env
+    volumes:
+      - n8n_data:/home/node/.n8n
+    ports:
+      - "127.0.0.1:5678:5678"   # editor: this machine only (SSH tunnel), never public
+    depends_on:
+      n8n-import:
+        condition: service_completed_successfully
+    networks: [edge, internal]
+
+  # ---- Uptime Kuma: watches every /health endpoint and alerts the team. Screen on 127.0.0.1 only (SSH tunnel).
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.13-slim
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - kuma_data:/app/data
+    ports:
+      - "127.0.0.1:3001:3001"
+    networks: [edge, internal]   # internal: checks api:8000 / opa:8181 directly; edge: public HTTPS check
+
+  # ---- Server only (docker compose --profile server ...): CPU backup models when the laptop is off ----
+  ollama:
+    image: ollama/ollama:0.40.26
+    profiles: [server]
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_KEEP_ALIVE: 24h          # stay loaded: the backup must answer fast when needed
+      OLLAMA_MAX_LOADED_MODELS: "2"   # qwen3:1.7b + bge-m3
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 5g                  # protects Postgres/API if a model misbehaves
+    networks: [internal, models]      # never published; "models" only lets it download model files
+
+  # One-shot: download the CPU backup models (safe to re-run; already-present models are skipped)
+  ollama-pull:
+    image: ollama/ollama:0.40.26
+    profiles: [server]
+    restart: "no"
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["sh", "-c", "ollama pull qwen3:1.7b && ollama pull bge-m3"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    networks: [internal]
+
+volumes:
+  kuma_data:
+  n8n_data:
+  ollama_models:
+  pg_data:
+  opa_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  edge:
+  internal:
+    internal: true
+  models:   # outbound only (model downloads); nothing is published on it
