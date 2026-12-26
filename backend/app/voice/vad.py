@@ -19,6 +19,7 @@ MODEL = Path(__file__).parent / "models" / "silero_vad.onnx"
 @lru_cache
 def _session():
     import onnxruntime as ort
+    ort.disable_telemetry_events()  # nothing about our usage leaves the server
 
     so = ort.SessionOptions()
     so.inter_op_num_threads = 1

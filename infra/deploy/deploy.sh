@@ -175,7 +175,7 @@ else
   tar -C "$ROOT" -czf - \
     --exclude=.git --exclude=.env --exclude='.env.*' --exclude=./secrets --exclude=.venv \
     --exclude=__pycache__ --exclude=.pytest_cache --exclude=.ruff_cache --exclude=node_modules --exclude=.next \
-    --exclude='*.pem' --exclude='*.key' --exclude=./models --exclude=./ai-worker --exclude=./scan-reports \
+    --exclude='*.pem' --exclude='*.key' --exclude=./models --exclude=./ai-worker/certs --exclude=./scan-reports \
     --exclude=./scripts/load_test/results \
     . | "${SSH[@]}" "tar -xzf - -C $APP_DIR"
 fi
@@ -196,7 +196,8 @@ log "Build and start the stack"
 # Containers that bind-mount repo files (Caddyfile, OPA policies, n8n workflows) would otherwise keep pointing
 # at the folder this deploy just deleted: drop the one-shot importer first, recreate caddy + opa after.
 "${SSH[@]}" "cd $APP_DIR && $COMPOSE rm -fs n8n-import voice-models >/dev/null 2>&1; true"
-"${SSH[@]}" "cd $APP_DIR && $COMPOSE up -d --build --remove-orphans 2>&1 | tail -20"
+# pipefail: a failed image build must stop the deploy here (before Caddy is pointed at services that did not start)
+"${SSH[@]}" "set -o pipefail; cd $APP_DIR && $COMPOSE up -d --build --remove-orphans 2>&1 | tail -20"
 "${SSH[@]}" "cd $APP_DIR && $COMPOSE up -d --force-recreate --no-deps caddy opa 2>&1 | tail -4"
 if [ "$TARGET" != "staging" ]; then  # a changed Caddyfile is a mounted file: up -d does not reload it
   "${SSH[@]}" "cd $APP_DIR && $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile" || true
