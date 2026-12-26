@@ -10,7 +10,7 @@ played from pre-recorded audio; the AI only builds the draft, in parallel, which
 |---|---|---|
 | 1 | Browser | Mic → AudioWorklet → 16 kHz mono PCM16, 20 ms frames → WebSocket `/api/v1/voice/session?lang=` (echo cancellation on) |
 | 2 | Server (API) | **Silero VAD v6.3** marks speech (32 ms windows, < 1 ms each) |
-| 3 | Server | After 600 ms of silence **Smart Turn v3.2** (Marathi + Hindi supported) checks if the sentence is finished; again at 900 / 1200 ms (600 ms, not 200 ms, because people pause ~0.3 s between sentences of one complaint: 22 of 45 test clips were cut at 200 ms, 1 of 45 at 600 ms); forced end at 1500 ms; or the citizen presses "done" |
+| 3 | Server | After 600 ms of silence **Smart Turn v3.2** (Marathi + Hindi supported) checks if the sentence is finished; again at 800 ms (600 ms, not 200 ms, because people pause ~0.3 s between sentences of one complaint: 22 of 45 test clips were cut at 200 ms, 1 of 45 at 600 ms); forced end at 900 ms so the first reply sound stays within 1 s; or the citizen presses "done" |
 | 4 | Server | **Instant acknowledgement** ("ठीक आहे") from the audio cache: the first sound of the reply |
 | 5 | Worker hub | Speech-to-text on the **laptop worker** (mTLS link): **IndicConformer 600M** (int8, own loader, Marathi/Hindi) or **faster-whisper small** (int8, English, with a Nanded place-name hint). If the laptop is off: the **server CPU backup worker** (same models). If neither: "please type" |
 | 6 | Server | `dialogue_manager.py` (no LLM) asks only for what is missing: problem → place (taluka/village/ward) → since when; each at most once; max 4 turns |

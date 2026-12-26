@@ -1,7 +1,7 @@
 """One voice conversation: turns raw audio into turns, decides end-of-speech, and measures latency.
 
 End of a turn (plan section 5): Silero VAD marks speech; after a short silence Smart Turn v3 checks whether the
-sentence is finished (checked at 600 / 900 / 1200 ms of silence; forced at 1500 ms). The citizen can also press
+sentence is finished (checked at 600 / 800 ms of silence; forced at 900 ms). The citizen can also press
 "done". All timing uses AUDIO time, so it is independent of how fast frames arrive.
 """
 from __future__ import annotations
@@ -21,10 +21,11 @@ SPEECH_OFF = 0.35
 START_WINDOWS = 2                 # 64 ms of speech starts a turn
 # Smart Turn checks during silence, and how sure it must be at each check. People pause ~0.3 s between two
 # sentences of ONE complaint; checking at 200 ms cut 22 of 45 test clips mid-complaint, 600 ms cut 1 of 45
-# (tests/voice, measured 30 Dec). The "done" button still ends a turn at once.
-TURN_DONE_AT = {600: 0.6, 900: 0.5, 1200: 0.4}
+# (tests/voice, measured 30 Dec). Forced end at 900 ms keeps the first reply sound within 1 s even when Smart Turn
+# is unsure (same 1/45 split rate as forcing at 1500 ms). The "done" button still ends a turn at once.
+TURN_DONE_AT = {600: 0.5, 800: 0.4}
 CHECK_AT_MS = tuple(TURN_DONE_AT)
-FORCE_END_MS = 1500
+FORCE_END_MS = 900
 PREROLL_MS = 300
 MAX_TURN_SECONDS = 15
 

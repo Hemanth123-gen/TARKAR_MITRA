@@ -67,7 +67,7 @@ async def asvs(_: Annotated[dict, Depends(STAFF)]):
 async def scans(_: Annotated[dict, Depends(STAFF)]):
     path = DATA / "scans.json"
     if not path.exists():
-        return {"available": False, "message": "No scan report yet (run scripts/run_security_scans.sh or CI)"}
+        return {"available": False, "message": "No scan report yet (run scripts/run_security_scans.py or CI)"}
     return {"available": True, **json.loads(path.read_text(encoding="utf-8"))}
 
 
