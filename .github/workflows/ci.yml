@@ -80,13 +80,17 @@ jobs:
       - name: Dependency audit (pip-audit)
         run: |
           uvx pip-audit==2.10.1 -r backend/requirements.txt --strict
-          uvx pip-audit==2.10.1 -r ai-worker/requirements.txt --strict
+          # the workers pin the CPU build "torch==X+cpu" (not on PyPI): audit the same version under its PyPI name
+          for w in ai-worker cpu-worker; do
+            sed -e 's/+cpu//' -e '/index-url/d' "$w/requirements.txt" > "/tmp/audit-$w.txt"
+            uvx pip-audit==2.10.1 -r "/tmp/audit-$w.txt" --strict
+          done
       - name: Secrets scan (gitleaks, whole git history)
         run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo --redact --no-banner
       - name: Static analysis (Semgrep)
         run: |
           docker run --rm -v "$PWD:/src" semgrep/semgrep:1.190.0 semgrep scan --config p/python --config p/secrets \
-            --metrics off --error /src/backend/app /src/ai-worker/worker /src/scripts
+            --metrics off --error /src/backend/app /src/ai-worker/worker /src/cpu-worker/worker /src/scripts
       - name: Build API image
         run: docker build -t takrar-api:ci backend
       - name: Image scan (Trivy, HIGH/CRITICAL with a fix)
