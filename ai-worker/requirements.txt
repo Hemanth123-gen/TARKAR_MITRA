@@ -1,0 +1,3 @@
+# Laptop GPU worker (Python 3.12). Models themselves run in Ollama on the laptop (127.0.0.1:11434).
+websockets==17.4
+httpx==0.29.0

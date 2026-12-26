@@ -1,0 +1,30 @@
+"""Combines and registers API routers."""
+from fastapi import APIRouter
+
+from app.api.v1 import (
+    alerts,
+    assignments,
+    audit,
+    auth,
+    categories,
+    citizen_email,
+    demo,
+    departments,
+    disputes,
+    duplicates,
+    features,
+    grievances,
+    health,
+    incidents,
+    public,
+    search,
+    status,
+    trust,
+    webhooks,
+    worker,
+)
+
+api_router = APIRouter(prefix="/api/v1")
+for module in (health, auth, categories, departments, search, grievances, status, assignments, disputes,
+               duplicates, incidents, audit, trust, worker, alerts, features, demo, webhooks, public, citizen_email):
+    api_router.include_router(module.router)

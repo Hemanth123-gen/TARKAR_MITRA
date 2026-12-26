@@ -1,0 +1,201 @@
+# Self-hosted Langfuse (AI tracing) on OUR Mumbai server, so trace data never leaves India.
+# Used on the server only, on top of docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.langfuse.yml --env-file .env --profile server up -d
+#
+# Based on the official langfuse/langfuse docker-compose.yml (v4.105.0), hardened for us:
+# - every image pinned; telemetry to Langfuse Inc. OFF; sign-up OFF (one admin made at first start)
+# - no host ports at all: only Caddy reaches the web UI (https://langfuse.<site>), the rest is private
+# - uses our existing Postgres with its own database + user (no second Postgres); the grievance
+#   database refuses connections from the Langfuse user
+# - memory caps so tracing can never starve the grievance system
+# Secrets come from the server .env (created by infra/deploy/deploy.sh, kept only on the laptop + server).
+
+x-langfuse-env: &langfuse-env
+  NEXTAUTH_URL: https://langfuse.${SITE_ADDRESS}
+  DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD}@postgres:5432/langfuse
+  SALT: ${LANGFUSE_SALT}
+  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY}
+  TELEMETRY_ENABLED: "false"
+  LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false"
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD}
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD}
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: ${LANGFUSE_REDIS_PASSWORD}
+  REDIS_TLS_ENABLED: "false"
+
+services:
+  # one-shot: own database + user for Langfuse inside our Postgres (safe to run again)
+  langfuse-db-init:
+    image: pgvector/pgvector:1.0.0-pg16
+    profiles: [server]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      LF_PW: ${LANGFUSE_DB_PASSWORD}
+      APP_DB: ${POSTGRES_DB}
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        psql -v ON_ERROR_STOP=1 -q -v lfpw="$$LF_PW" <<'SQL'
+        SELECT format('CREATE ROLE langfuse LOGIN PASSWORD %L', :'lfpw')
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'langfuse') \gexec
+        SELECT format('ALTER ROLE langfuse LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L', :'lfpw') \gexec
+        SELECT 'CREATE DATABASE langfuse OWNER langfuse'
+          WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'langfuse') \gexec
+        REVOKE CONNECT ON DATABASE langfuse FROM PUBLIC;
+        GRANT CONNECT ON DATABASE langfuse TO langfuse;
+        SQL
+        # the grievance database: only its owner and takrar_app (explicit grant in roles.py) may connect
+        psql -v ON_ERROR_STOP=1 -q -c "REVOKE CONNECT ON DATABASE \"$$APP_DB\" FROM PUBLIC;"
+        echo "langfuse database ready (grievance database closed to other users)"
+    security_opt: ["no-new-privileges:true"]
+    networks: [internal]
+
+  langfuse-worker:
+    image: docker.langfuse.com/langfuse/langfuse-worker:4.105.0
+    profiles: [server]
+    restart: unless-stopped
+    depends_on: &langfuse-deps
+      langfuse-db-init:
+        condition: service_completed_successfully
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment: *langfuse-env
+    mem_limit: 1g
+    security_opt: ["no-new-privileges:true"]
+    networks: [internal, langfuse]
+
+  langfuse-web:
+    image: docker.langfuse.com/langfuse/langfuse:4.105.0
+    profiles: [server]
+    restart: unless-stopped
+    depends_on: *langfuse-deps
+    environment:
+      <<: *langfuse-env
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET}
+      # listen on all of its networks (edge for Caddy, internal for the API); by default Next.js binds to
+      # the container hostname, i.e. only ONE network
+      HOSTNAME: 0.0.0.0
+      AUTH_DISABLE_SIGNUP: "true"
+      LANGFUSE_TRUSTED_PROXY_COUNT: "1"
+      LANGFUSE_S3_MEDIA_UPLOAD_INTERNAL_ENDPOINT: http://minio:9000
+      # first start only: organisation, project, API keys and the single admin (no sign-up page)
+      LANGFUSE_INIT_ORG_ID: takrar
+      LANGFUSE_INIT_ORG_NAME: Takrar Mitra
+      LANGFUSE_INIT_PROJECT_ID: takrar-mitra
+      LANGFUSE_INIT_PROJECT_NAME: takrar-mitra
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_ADMIN_EMAIL}
+      LANGFUSE_INIT_USER_NAME: Takrar Admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_ADMIN_PASSWORD}
+    mem_limit: 1g
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge, internal, langfuse]   # edge: Caddy only (no host port)
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.62.3
+    profiles: [server]
+    restart: unless-stopped
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD}
+    volumes:
+      - langfuse_clickhouse_data:/var/lib/clickhouse
+      - langfuse_clickhouse_logs:/var/log/clickhouse-server
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    mem_limit: 3g
+    security_opt: ["no-new-privileges:true"]
+    networks: [langfuse]
+
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
+    profiles: [server]
+    restart: unless-stopped
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: ${LANGFUSE_MINIO_PASSWORD}
+    volumes:
+      - langfuse_minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+      start_period: 2s
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    networks: [langfuse]
+
+  redis:
+    image: redis:7.4.7-alpine
+    profiles: [server]
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${LANGFUSE_REDIS_PASSWORD}", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - langfuse_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PW\" --no-auth-warning ping | grep -q PONG"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+    environment:
+      REDIS_PW: ${LANGFUSE_REDIS_PASSWORD}
+    mem_limit: 256m
+    security_opt: ["no-new-privileges:true"]
+    networks: [langfuse]
+
+  # the API sends masked traces to Langfuse over the private network
+  api:
+    environment:
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
+      LANGFUSE_PUBLIC_URL: https://langfuse.${SITE_ADDRESS}
+
+networks:
+  langfuse:
+    internal: true   # ClickHouse / Redis / MinIO: no internet, no host ports
+
+volumes:
+  langfuse_clickhouse_data:
+  langfuse_clickhouse_logs:
+  langfuse_minio_data:
+  langfuse_redis_data:
