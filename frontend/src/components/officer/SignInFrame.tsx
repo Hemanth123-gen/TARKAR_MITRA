@@ -30,7 +30,7 @@ export default function SignInFrame({ as, onChange, children }: { as: SignInAs; 
         </svg>
       )}
       <header className="px-4 py-4 sm:px-10">
-        <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-lg font-bold text-white no-underline"><Logo size={34} />Takrar Mitra</Link>
+        <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-lg font-bold text-white no-underline"><Logo size={34} light />Takrar Mitra</Link>
       </header>
       <main id="main" className="mx-auto grid w-full max-w-7xl flex-1 content-start gap-6 px-4 pb-10 sm:px-10 lg:grid-cols-[1fr_27rem] lg:content-center">
         <div className="text-white">

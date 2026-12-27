@@ -25,7 +25,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#f3b63f",
+  themeColor: "#f1eaf9",
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
@@ -33,7 +33,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // (set in src/proxy.ts) on its own scripts.
   await headers();
   return (
-    <html lang="mr">
+    <html lang="mr" data-scroll-behavior="smooth">
       <body>
         {children}
         <ServiceWorkerRegister />
