@@ -62,3 +62,15 @@ takrar-mitra/
 tests/voice/clips/
 scripts/voice_testset/.venv/
 tests/voice/results/
+
+# Android APK wrapper (Bubblewrap): build output and signing material never go in git.
+# The signing key lives only in ~/.takrar/ on the build laptop.
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/*.apk
+android/*.aab
+android/*.idsig
+*.keystore
+*.jks
