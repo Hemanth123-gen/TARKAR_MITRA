@@ -4,6 +4,7 @@ import uuid
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response
 
 from app.config import get_settings
+from app.core.clock import utc_now
 from app.core.unit_of_work import UnitOfWork
 from app.dependencies import DbSession, StaffUserClaims
 from app.schemas.auth import CodeIn, LoginIn, LoginStep, MobileCodeIn, MobileIn, StepTokenIn, TokenOut
@@ -14,13 +15,15 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 REFRESH_COOKIE = "tm_refresh"
 
 
-def _set_refresh_cookie(response: Response, token: str) -> None:
-    response.set_cookie(REFRESH_COOKIE, token, httponly=True, secure=True, samesite="strict",
-                        path="/api/v1/auth", max_age=get_settings().refresh_token_days * 86400)
+def _set_refresh_cookie(response: Response, pair: auth.TokenPair) -> None:
+    # The cookie lives only as long as the login it belongs to (absolute 7 days from sign-in).
+    left = max(0, int((pair.refresh_expires_at - utc_now()).total_seconds()))
+    response.set_cookie(REFRESH_COOKIE, pair.refresh_token, httponly=True, secure=True, samesite="strict",
+                        path="/api/v1/auth", max_age=left)
 
 
 def _tokens_out(response: Response, pair: auth.TokenPair) -> TokenOut:
-    _set_refresh_cookie(response, pair.refresh_token)  # refresh token never visible to page scripts
+    _set_refresh_cookie(response, pair)  # refresh token never visible to page scripts
     return TokenOut(access_token=pair.access_token, expires_in=pair.expires_in)
 
 

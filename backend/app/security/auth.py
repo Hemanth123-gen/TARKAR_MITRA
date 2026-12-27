@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +34,7 @@ class TokenPair:
     access_token: str
     refresh_token: str
     expires_in: int
+    refresh_expires_at: datetime  # end of this login: fixed at sign-in, never pushed later by rotation
 
 
 # ---------------- staff ----------------
@@ -72,13 +73,16 @@ async def password_step(db: AsyncSession, username: str, password: str) -> tuple
     return step, tokens.issue(str(user.id), "mfa" if step == "totp" else "enroll", 5)
 
 
-async def _issue_pair(db: AsyncSession, user: StaffUser, family: uuid.UUID | None = None) -> TokenPair:
+async def _issue_pair(db: AsyncSession, user: StaffUser, family: uuid.UUID | None = None,
+                      expires_at: datetime | None = None) -> TokenPair:
+    """New login: the session ends refresh_token_days from now. Rotation passes the old token's
+    expires_at, so the whole family still ends 7 days after the ORIGINAL login (absolute limit)."""
     s = get_settings()
     raw, token_hash = tokens.new_refresh_token()
-    db.add(RefreshToken(staff_id=user.id, token_hash=token_hash, family_id=family or uuid.uuid4(),
-                        expires_at=utc_now() + timedelta(days=s.refresh_token_days)))
+    ends = expires_at or utc_now() + timedelta(days=s.refresh_token_days)
+    db.add(RefreshToken(staff_id=user.id, token_hash=token_hash, family_id=family or uuid.uuid4(), expires_at=ends))
     return TokenPair(tokens.access_token(str(user.id), user.role, user.department_id), raw,
-                     s.access_token_minutes * 60)
+                     s.access_token_minutes * 60, ends)
 
 
 async def totp_step(db: AsyncSession, mfa_token: str, code: str) -> TokenPair:
@@ -137,7 +141,8 @@ async def totp_confirm(db: AsyncSession, enroll_token: str, code: str) -> TokenP
 
 
 async def refresh(db: AsyncSession, raw_token: str) -> TokenPair:
-    """Rotate: the old refresh token dies. Re-using a dead one revokes the whole family (theft signal)."""
+    """Rotate: the old refresh token dies. Re-using a dead one revokes the whole family (theft signal).
+    The new token keeps the old one's expiry: no sliding window, sign in again 7 days after login."""
     async with UnitOfWork(db) as uow:
         row = await db.scalar(select(RefreshToken).where(RefreshToken.token_hash == tokens.hash_token(raw_token))
                               .with_for_update())
@@ -157,7 +162,7 @@ async def refresh(db: AsyncSession, raw_token: str) -> TokenPair:
                 pair = None
             else:
                 row.revoked_at = utc_now()
-                pair = await _issue_pair(db, user, family=row.family_id)
+                pair = await _issue_pair(db, user, family=row.family_id, expires_at=row.expires_at)
     if pair is None:
         raise AuthError("Session expired. Please sign in again.")
     return pair
