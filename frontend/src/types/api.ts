@@ -236,6 +236,16 @@ export interface IncidentGroup {
   pending_suggestions: number;
 }
 
+/** GET /insights/bottlenecks (supervisor only): exact district counts and where work is stuck. */
+export interface Bottlenecks {
+  as_of: string;
+  summary: { open: number; late: number; near_deadline: number; escalated: number; sensitive_open: number };
+  departments: {
+    department_id: string | null; department: string | null; open: number; late: number; near_deadline: number;
+    escalated: number; has_officer: boolean; average_wait_hours: number; main_cause: string | null; main_cause_text: string | null;
+  }[];
+}
+
 /** GET /insights/hotspots: officers get their own department, supervisors and admins the whole district. */
 export interface Hotspots {
   as_of: string;

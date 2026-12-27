@@ -95,7 +95,10 @@ def test_screens_update_live_and_only_for_allowed_people():
     water, works = Screen("/events", h(login("officer.water"))), Screen("/events", h(login("officer.pwd")))
     assert supervisor.content_type.startswith("text/event-stream")
 
-    c = new_complaint(category_id="C004", taluka="Biloli", complaint_text="Water pipeline is broken near the market.")
+    # text and category must agree: "pipeline broken" is C003, and the past-case check would (rightly) send a C004
+    # ticket with that text to human review instead of assigning it
+    c = new_complaint(category_id="C004", taluka="Biloli",
+                      complaint_text="Water supply is irregular in our ward near the market for a week.")
     gid = c["grievance_id"]
     citizen = Screen("/events/track", {"X-Tracking-Token": c["tracking_link"].rsplit("/", 1)[1]})
     assert supervisor.wait("ticket", grievance_id=gid, status="ASSIGNED")
