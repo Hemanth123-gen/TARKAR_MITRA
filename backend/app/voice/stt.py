@@ -26,6 +26,13 @@ def mode() -> str:
     return "cpu-backup" if w.backup else "gpu"
 
 
+def early_allowed() -> bool:
+    """Early (speculative) speech-to-text only on the laptop GPU worker: on the server's small CPU backup a
+    thrown-away job would slow the real one."""
+    w = hub.pick("stt")
+    return w is not None and not w.backup
+
+
 async def transcribe(audio16k: np.ndarray, lang: str) -> dict:
     pcm = (np.clip(audio16k, -1, 1) * 32767).astype("<i2").tobytes()
     body = {"audio_b64": base64.b64encode(pcm).decode(), "lang": lang}

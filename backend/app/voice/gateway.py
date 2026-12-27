@@ -3,6 +3,12 @@
 End of a turn (plan section 5): Silero VAD marks speech; after a short silence Smart Turn v3 checks whether the
 sentence is finished (checked at 600 / 800 ms of silence; forced at 900 ms). The citizen can also press
 "done". All timing uses AUDIO time, so it is independent of how fast frames arrive.
+
+Early speech-to-text: a finished turn keeps its speech + 100 ms (trailing silence is dropped), so once 128 ms of
+silence has passed, the audio the turn WILL have is already known. The detector hands that audio out as
+`early_audio`; the voice session starts speech-to-text on it while Smart Turn is still deciding. When the turn
+really ends, the session uses that result only if the turn's audio is byte-for-byte the same, so the words cannot
+differ from waiting; if the citizen speaks again, the early result is thrown away.
 """
 from __future__ import annotations
 
@@ -27,6 +33,8 @@ TURN_DONE_AT = {600: 0.5, 800: 0.4}
 CHECK_AT_MS = tuple(TURN_DONE_AT)
 FORCE_END_MS = 900
 PREROLL_MS = 300
+TRIM_KEEP_MS = 100                # silence kept after the last speech when a turn closes
+EARLY_STT_MS = 128                # first silence point (4 windows) past TRIM_KEEP_MS: the turn's audio is final
 MAX_TURN_SECONDS = 15
 
 
@@ -36,6 +44,7 @@ class Turn:
     reason: str                   # "smart_turn" | "silence" | "button" | "max_length"
     last_speech_at: float         # perf_counter() when the last speech window arrived
     silence_ms: int
+    early: object = None          # set by the voice session: the early speech-to-text task for exactly this audio
 
     @property
     def seconds(self) -> float:
@@ -53,6 +62,7 @@ class TurnDetector:
     _checked: set[int] = field(default_factory=set)
     _last_speech_at: float = 0.0
     _pending: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
+    early_audio: np.ndarray | None = None   # audio the turn will have if no more speech comes (see module doc)
 
     def feed(self, pcm16: bytes) -> tuple[list[str], Turn | None]:
         """Add audio. Returns (events, finished turn or None). events: 'speech_start' / 'speech_end'."""
@@ -76,8 +86,14 @@ class TurnDetector:
             if p >= SPEECH_OFF:
                 self._silence_ms, self._checked = 0, set()
                 self._last_speech_at = time.perf_counter()
+                if self.early_audio is not None:
+                    self.early_audio = None
+                    events.append("early_cancel")
             else:
                 self._silence_ms += WIN_MS
+                if self._silence_ms == EARLY_STT_MS:
+                    self.early_audio = self._trimmed(np.concatenate(self._turn), self._silence_ms)
+                    events.append("early_audio")
             turn = self._maybe_end()
             if turn is not None:
                 events.append("speech_end")
@@ -103,9 +119,15 @@ class TurnDetector:
             return None
         return self._close(np.concatenate(self._turn), "button")
 
+    @staticmethod
+    def _trimmed(audio: np.ndarray, silence_ms: int) -> np.ndarray:
+        keep = max(0, len(audio) - max(0, silence_ms - TRIM_KEEP_MS) * SR // 1000)  # drop trailing silence
+        return audio[:keep]
+
     def _close(self, audio: np.ndarray, reason: str) -> Turn:
-        keep = max(0, len(audio) - max(0, self._silence_ms - 100) * SR // 1000)  # drop trailing silence
-        turn = Turn(audio[:keep], reason, self._last_speech_at or time.perf_counter(), self._silence_ms)
+        turn = Turn(self._trimmed(audio, self._silence_ms), reason, self._last_speech_at or time.perf_counter(),
+                    self._silence_ms)
         self.speaking, self._turn, self._pre = False, [], []
+        self.early_audio = None
         self._speech_run, self._silence_ms, self._checked = 0, 0, set()
         return turn
