@@ -1,5 +1,7 @@
 @import "tailwindcss";
-@import "./story-map.css";
+@import "./fonts.css";
+@import "./site.css" layer(components);
+@import "./map.css";
 
 /* Self-hosted Noto Sans Devanagari (SIL OFL 1.1, see /fonts/OFL.txt). Variable weight 100-900. */
 @font-face {
@@ -23,8 +25,8 @@
 
 @theme {
   --font-sans: "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  /* Paithani sari palette: rani pink, marigold, peacock, wine. Text colours pass WCAG AA on white.
-     "brand" is rani for citizens; .theme-officer and .theme-admin below change it for the staff pages. */
+  /* Text colours pass WCAG AA on white. "brand" is lavender for citizens (.theme-citizen);
+     .theme-officer and .theme-admin below set their own for the staff pages. */
   --color-brand-50: #fdf1f6;
   --color-brand-100: #f8e0e9;
   --color-brand-600: #a11d57;
@@ -42,7 +44,13 @@
   color-scheme: light;
 }
 
-.theme-citizen { background: #fff0cc; }
+.theme-citizen {
+  --color-brand-50: #f1eaf9;
+  --color-brand-100: #dfd0f1;
+  --color-brand-600: #6a3fb0;
+  --color-brand-700: #57309a;
+  --color-brand-800: #2d1a45;
+}
 .theme-officer {
   background: #ddefeb;
   --color-brand-50: #edf6f4;

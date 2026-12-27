@@ -53,7 +53,7 @@ function Header({ me }: { me: Me | null }) {
     <header className="bg-brand-800 text-white">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2">
         <Link href={me ? "/dashboard" : "/"} className="flex min-h-11 items-center gap-2 no-underline">
-          <Logo size={34} />
+          <Logo size={34} light />
           <span className="leading-tight">
             <span className="block font-bold text-white">Takrar Mitra · तक्रार मित्र</span>
             <span className="block text-xs text-white">{!me ? "Staff" : themeOf(me) === "theme-admin" ? "District admin · जिल्हा प्रशासन" : "Officer workspace · अधिकारी कक्ष"}</span>

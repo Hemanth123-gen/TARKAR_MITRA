@@ -5,6 +5,7 @@ import StatusBadge from "@/components/shared/StatusBadge";
 import { useI18n } from "@/hooks/useI18n";
 import { citizenError } from "@/lib/errors";
 import { fmt, STATUS_LABELS } from "@/lib/i18n";
+import { serviceName } from "@/lib/site-text";
 import { sendDispute, sendFeedback } from "@/services/complaint.service";
 import type { PublicView } from "@/types/api";
 import { formatDate } from "@/utils/format";
@@ -14,11 +15,13 @@ interface Props {
   /** Proof of ownership for feedback/dispute: tracking token, or "citizen" (OTP login). Null = read-only (PIN). */
   proof: { token: string } | "citizen" | null;
   onChanged(): void;
+  /** The citizen already pressed "not fixed": open the comment box at once. */
+  saidNo?: boolean;
 }
 
-export default function TrackingView({ view, proof, onChanged }: Props) {
+export default function TrackingView({ view, proof, onChanged, saidNo = false }: Props) {
   const { t, lang } = useI18n();
-  const [answer, setAnswer] = useState<"yes" | "no" | null>(null);
+  const [answer, setAnswer] = useState<"yes" | "no" | null>(saidNo ? "no" : null);
   const [comment, setComment] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -75,9 +78,9 @@ export default function TrackingView({ view, proof, onChanged }: Props) {
           {t.status}: <StatusBadge status={view.status} />
         </p>
         {view.category && (
-          <p>{t.category}: <span lang="en">{view.category}{view.subcategory ? ` — ${view.subcategory}` : ""}</span></p>
+          <p>{t.category}: {serviceName(lang, view.category)}{view.subcategory ? ` — ${serviceName(lang, view.subcategory)}` : ""}</p>
         )}
-        {view.department && <p>{t.department}: <span lang="en">{view.department}</span></p>}
+        {view.department && <p>{t.department}: {serviceName(lang, view.department)}</p>}
         <p>{t.submittedOn}: {formatDate(view.submitted_at, lang)}</p>
         {view.sla_due_at && <p>{t.dueBy}: {formatDate(view.sla_due_at, lang)}</p>}
       </div>
@@ -102,7 +105,7 @@ export default function TrackingView({ view, proof, onChanged }: Props) {
                 <span>
                   <span className="font-mono font-semibold">{x.grievance_id}</span>
                   {x.current && <span className="ml-1 text-sm text-muted">({t.thisTicket})</span>}
-                  {x.department && <span className="block text-sm text-muted" lang="en">{x.department}</span>}
+                  {x.department && <span className="block text-sm text-muted">{serviceName(lang, x.department)}</span>}
                 </span>
                 <StatusBadge status={x.status} />
               </li>
@@ -152,7 +155,7 @@ export default function TrackingView({ view, proof, onChanged }: Props) {
               {answer === "no" && (
                 <div className="space-y-2">
                   <label htmlFor={`c-${view.grievance_id}`} className="field-label">{t.whatIsWrong}</label>
-                  <textarea id={`c-${view.grievance_id}`} className="field min-h-24" maxLength={500} value={comment}
+                  <textarea id={`c-${view.grievance_id}`} className="field min-h-24" maxLength={500} value={comment} autoFocus
                             onChange={(e) => setComment(e.target.value)} />
                   <button type="button" className="btn-danger" disabled={busy} onClick={() => void feedback(false)}>
                     {t.sendAnswer}

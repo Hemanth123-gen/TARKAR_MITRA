@@ -59,6 +59,7 @@ const en = {
   responseTime: "Response time",
   // draft review
   reviewTitle: "Please check your complaint",
+  listenAgain: "Listen again",
   aiLabel: "AI-generated, please check",
   aiNote: "The computer prepared this from your words. Please correct anything that is wrong.",
   aiOffline: "Automatic help is busy right now. Please choose the category yourself. An officer will check it.",
@@ -220,6 +221,7 @@ const mr: Dict = {
   replyLabel: "तक्रार मित्र म्हणतो",
   responseTime: "उत्तराचा वेळ",
   reviewTitle: "कृपया तुमची तक्रार तपासा",
+  listenAgain: "पुन्हा ऐका",
   aiLabel: "AI ने तयार केले, कृपया तपासा",
   aiNote: "हे तुमच्या शब्दांवरून संगणकाने तयार केले आहे. काही चुकीचे असल्यास दुरुस्त करा.",
   aiOffline: "आत्ता स्वयंचलित मदत व्यस्त आहे. कृपया समस्येचा प्रकार तुम्हीच निवडा. अधिकारी तो तपासतील.",
@@ -373,6 +375,7 @@ const hi: Dict = {
   replyLabel: "तक्रार मित्र कहता है",
   responseTime: "जवाब का समय",
   reviewTitle: "कृपया अपनी शिकायत जाँचें",
+  listenAgain: "फिर से सुनें",
   aiLabel: "AI द्वारा तैयार, कृपया जाँचें",
   aiNote: "यह आपके शब्दों से कंप्यूटर ने तैयार किया है। कुछ गलत हो तो सुधारें।",
   aiOffline: "अभी स्वचालित सहायता व्यस्त है। कृपया समस्या का प्रकार स्वयं चुनें। अधिकारी उसे जाँचेंगे।",
