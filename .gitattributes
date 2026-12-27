@@ -2,5 +2,8 @@
 *.sh text eol=lf
 Caddyfile text eol=lf
 Dockerfile text eol=lf
-# Official dataset files: byte-exact on every checkout (their SHA-256 is verified when loaded), no line-ending change
-database/seeds/* -text
+.env.example text eol=lf
+# Official dataset: never touch a single byte. The loader compares these files with CHECKSUMS.sha256, and
+# Windows Git (autocrlf) would change the line endings and make the load fail.
+database/seeds/*.csv -text
+database/seeds/CHECKSUMS.sha256 text eol=lf
