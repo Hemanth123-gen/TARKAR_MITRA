@@ -96,7 +96,7 @@ async def run_clip(base: str, row: dict, ctx) -> dict:
         "cer": edit_distance(list("".join(ref_w)), list("".join(hyp_w))) / max(1, len("".join(ref_w))),
         "first_audio_ms": lat.get("end_of_speech_to_first_audio_ms"),
         "question_ms": lat.get("end_of_speech_to_question_ms"), "silence_wait_ms": lat.get("silence_wait_ms"),
-        "end_reason": lat.get("end_reason"), "stt_worker": lat.get("stt_worker"),
+        "end_reason": lat.get("end_reason"), "stt_worker": lat.get("stt_worker"), "early_stt": lat.get("early_stt"),
         "next_prompt": next((m.get("key") for m in msgs
                              if m.get("type") == "say" and m.get("key") not in ("greet", "ack")), None),
         "draft_category": draft.get("category_id") if draft else None,

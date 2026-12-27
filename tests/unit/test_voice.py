@@ -70,6 +70,44 @@ def test_a_short_pause_between_two_sentences_does_not_cut_the_complaint():
     assert turn.seconds > 2 * len(speech) / 16000 - 0.5  # both sentences are in the same turn
 
 
+def _stream_events(detector, audio, frame_ms=20):
+    """Like _stream, but also records every early_audio handed out and every event, in order."""
+    pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
+    step = 16 * frame_ms * 2
+    early, events = [], []
+    for i in range(0, len(pcm), step):
+        ev, turn = detector.feed(pcm[i:i + step])
+        events += ev
+        if "early_audio" in ev and detector.early_audio is not None:
+            early.append(detector.early_audio.copy())
+        if turn is not None:
+            return turn, early, events
+    return None, early, events
+
+
+def test_early_audio_is_exactly_the_audio_the_turn_ends_with():
+    """Early speech-to-text runs on this audio, so it must be byte-for-byte the finished turn (no quality change)."""
+    speech = _wav(HERE / "fixtures_voice_en01.wav")
+    audio = np.concatenate([np.zeros(8000, np.float32), speech, np.zeros(32000, np.float32)])
+    for frame_ms in (20, 32, 100):  # browsers send different frame sizes
+        d = gateway.TurnDetector()
+        turn, early, _ = _stream_events(d, audio, frame_ms)
+        assert turn is not None and early, frame_ms
+        assert np.array_equal(early[-1], turn.audio), frame_ms
+        assert d.early_audio is None  # cleared when the turn closes
+
+
+def test_early_audio_is_dropped_when_the_citizen_speaks_again():
+    speech = _wav(HERE / "fixtures_voice_en01.wav")[int(0.22 * 16000):int(4.74 * 16000)]
+    gap = np.zeros(int(0.35 * 16000), np.float32)  # pause > 128 ms: early audio is offered, then speech resumes
+    audio = np.concatenate([np.zeros(8000, np.float32), speech, gap, speech, np.zeros(32000, np.float32)])
+    turn, early, events = _stream_events(gateway.TurnDetector(), audio)
+    assert turn is not None and "early_cancel" in events
+    assert len(early) >= 2
+    assert not np.array_equal(early[0], turn.audio)   # the first (mid-complaint) guess is NOT used
+    assert np.array_equal(early[-1], turn.audio)      # the last one is exactly the turn
+
+
 def test_silence_alone_never_makes_a_turn_and_button_ends_one():
     d = gateway.TurnDetector()
     assert _stream(d, np.zeros(16000 * 3, np.float32)) is None
@@ -125,3 +163,55 @@ def test_voice_origin_check():
 
     assert origin_allowed(None) and origin_allowed("https://localhost")
     assert not origin_allowed("https://evil.example.com")
+
+
+def test_session_uses_early_speech_to_text_only_for_the_same_audio(monkeypatch):
+    """The early result is used for an identical turn; a changed turn (citizen spoke again) gets a fresh call."""
+    import asyncio
+
+    from app.voice import stt, websocket
+
+    calls = []
+
+    async def fake_transcribe(audio, lang):
+        calls.append(len(audio))
+        return {"text": f"heard {len(audio)}", "ms": 5}
+
+    monkeypatch.setattr(stt, "transcribe", fake_transcribe)
+    monkeypatch.setattr(stt, "early_allowed", lambda: True)
+
+    async def go():
+        s = websocket.Session(ws=None, lang="en")
+        a = np.ones(1600, np.float32)
+        s.detector.early_audio = a
+        s.sync_early()                                   # early call starts on `a`
+        turn = gateway.Turn(a.copy(), "smart_turn", 0.0, 608)
+        s.attach_early(turn)
+        assert (await s.transcribe(turn)) == ({"text": "heard 1600", "ms": 5}, True)
+
+        s.detector.early_audio = a
+        s.sync_early()
+        other = gateway.Turn(np.ones(3200, np.float32), "smart_turn", 0.0, 608)  # more speech came after
+        s.attach_early(other)
+        assert other.early is None
+        s.detector.early_audio = None
+        s.sync_early()                                   # stale early call is cancelled
+        assert s.early is None
+        assert (await s.transcribe(other)) == ({"text": "heard 3200", "ms": 5}, False)
+        s.consumer.cancel()
+
+    asyncio.run(go())
+    assert calls[0] == 1600 and calls[-1] == 3200
+
+
+def test_early_speech_to_text_only_on_the_laptop_gpu_worker(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.voice import stt
+
+    monkeypatch.setattr(stt.hub, "pick", lambda cap, exclude=frozenset(): SimpleNamespace(backup=True))
+    assert not stt.early_allowed()
+    monkeypatch.setattr(stt.hub, "pick", lambda cap, exclude=frozenset(): SimpleNamespace(backup=False))
+    assert stt.early_allowed()
+    monkeypatch.setattr(stt.hub, "pick", lambda cap, exclude=frozenset(): None)
+    assert not stt.early_allowed()

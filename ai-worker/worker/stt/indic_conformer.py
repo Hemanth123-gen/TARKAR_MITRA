@@ -3,8 +3,9 @@
 We do NOT use the model's `trust_remote_code` loader: it loads ONNX parts for all 22 languages and the full
 fp32 encoder onto the GPU (does not fit beside the LLM on a 6 GB laptop GPU) and it runs downloaded code.
 This loader reads only the files it needs from the pinned snapshot:
-  assets/preprocessor.ts (TorchScript log-mel), the encoder ONNX (int8 copy made by quantize_indic.py when
-  present, else the original), assets/ctc_decoder.onnx, assets/vocab.json, assets/language_masks.json
+  assets/preprocessor.ts (TorchScript log-mel), the encoder ONNX (original fp32 on the laptop, the int8 copy
+  from quantize_indic.py on the server - see encoder_path), assets/ctc_decoder.onnx,
+  assets/vocab.json, assets/language_masks.json
 The CTC decode below follows the model's own model_onnx.py (MIT) for one utterance.
 """
 from __future__ import annotations
@@ -41,6 +42,21 @@ def int8_encoder_path(snapshot: Path) -> Path:
         else snapshot.parent.parent / "indic_encoder_int8.onnx"
 
 
+def encoder_path(snapshot: Path) -> Path:
+    """INDIC_ENCODER=fp32 (laptop default) | int8 (default when INDIC_MODEL_DIR is set: the server's CPU worker).
+
+    Measured on the 30 Marathi/Hindi test clips (27 Dec, laptop CPU, 8 threads): the original fp32 encoder makes
+    FEWER mistakes (WER 0.080 vs 0.102 for int8) and is FASTER on this CPU (~355 ms vs ~875 ms per clip). int8
+    stays on the server because the fp32 model needs ~2.4 GB RAM and the backup container has a 3 GB limit.
+    """
+    default = "int8" if os.environ.get("INDIC_MODEL_DIR") else "fp32"
+    fp32 = snapshot / "assets" / "encoder.onnx"
+    int8 = int8_encoder_path(snapshot)  # made once by quantize_indic.py
+    if os.environ.get("INDIC_ENCODER", default) == "fp32" and fp32.exists():
+        return fp32
+    return int8 if int8.exists() else fp32
+
+
 class IndicConformer:
     def __init__(self, device: str | None = None, threads: int | None = None) -> None:
         import onnxruntime as ort
@@ -55,8 +71,7 @@ class IndicConformer:
         so = ort.SessionOptions()
         so.intra_op_num_threads = threads or max(2, (os.cpu_count() or 4) // 2)
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        enc = int8_encoder_path(self.dir)  # made once by quantize_indic.py
-        enc_path = enc if enc.exists() else a / "encoder.onnx"
+        enc_path = encoder_path(self.dir)
         providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if device == "cuda" else ["CPUExecutionProvider"]
         self.encoder = ort.InferenceSession(str(enc_path), sess_options=so, providers=providers)
         self.ctc = ort.InferenceSession(str(a / "ctc_decoder.onnx"), sess_options=so,

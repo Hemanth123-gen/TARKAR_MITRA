@@ -5,8 +5,10 @@ server -> client   {"type":"ready"} {"type":"mode"} {"type":"vad"} {"type":"tran
                    {"type":"latency"} {"type":"draft"} {"type":"error"}
 
 Reply path per turn (no LLM): end-of-speech -> instant cached "ack" -> speech-to-text (worker) -> next question
-chosen by code (cached audio). After the last question the Intake agent builds the draft in the background,
-exactly like a typed complaint, and the citizen confirms it on screen. Every turn's audio is stored encrypted
+chosen by code (cached audio). Speech-to-text usually starts EARLY, during the end-of-speech wait, on exactly
+the audio the turn will have (gateway.py module doc); its result is used only when the audio matches.
+After the last question the Intake agent builds the draft in the background, exactly like a typed complaint,
+and the citizen confirms it on screen. Every turn's audio is stored encrypted
 and deleted after 30 days.
 """
 from __future__ import annotations
@@ -19,6 +21,7 @@ import time
 import uuid
 from urllib.parse import urlparse
 
+import numpy as np
 from fastapi import WebSocket, WebSocketDisconnect
 from sqlalchemy import update
 
@@ -59,6 +62,7 @@ class Session:
         self._send_lock = asyncio.Lock()
         self.tasks: set[asyncio.Task] = set()
         self.turns: asyncio.Queue = asyncio.Queue()  # turns are answered in order; none is dropped
+        self.early: tuple[np.ndarray, asyncio.Task] | None = None  # early speech-to-text for detector.early_audio
         self.consumer = asyncio.create_task(self._consume())
 
     async def _consume(self) -> None:
@@ -81,6 +85,32 @@ class Session:
         await self.send({"type": "say", "key": key, "text": audio_cache.text_for(self.lang, key),
                          "audio_url": audio_cache.url_for(self.lang, key), "audio_b64": None})
 
+    # ---- early speech-to-text (gateway.py module doc) ----
+    def attach_early(self, turn) -> None:
+        """Give a finished turn its early speech-to-text task, but only if it ran on exactly this audio."""
+        if self.early is not None and np.array_equal(self.early[0], turn.audio):
+            turn.early, self.early = self.early[1], None
+
+    def sync_early(self) -> None:
+        """Start early speech-to-text when the detector offers final-looking audio; drop it if speech resumed."""
+        audio = self.detector.early_audio
+        if self.early is not None and self.early[0] is not audio:
+            self.early[1].cancel()
+            self.early = None
+        if audio is not None and self.early is None and not self.dialogue.finished and stt.early_allowed():
+            task = asyncio.create_task(stt.transcribe(audio, self.lang))
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())  # an unused failure is not an error
+            self.early = (audio, task)
+
+    async def transcribe(self, turn) -> tuple[dict, bool]:
+        """(result, used_early). Falls back to a normal call if the early one failed."""
+        if turn.early is not None:
+            try:
+                return await turn.early, True
+            except Exception as exc:  # noqa: BLE001 - try once more the normal way
+                log.warning("early speech-to-text failed (%s); retrying", type(exc).__name__)
+        return await stt.transcribe(turn.audio, self.lang), False
+
     def spawn(self, coro) -> None:
         t = asyncio.create_task(coro)
         self.tasks.add(t)
@@ -94,7 +124,7 @@ class Session:
             first_audio_ms = round((time.perf_counter() - turn.last_speech_at) * 1000)
             self.turn_no += 1
             try:
-                result = await stt.transcribe(turn.audio, self.lang)
+                result, early = await self.transcribe(turn)
             except stt.SttUnavailable:
                 await self.send({"type": "mode", "value": "text-only"})
                 await self.say("type_instead")
@@ -109,7 +139,7 @@ class Session:
                              "end_of_speech_to_first_audio_ms": first_audio_ms,
                              "end_of_speech_to_question_ms": round((time.perf_counter() - turn.last_speech_at) * 1000),
                              "silence_wait_ms": turn.silence_ms, "stt_ms": result.get("ms"),
-                             "stt_worker": result.get("worker")})
+                             "stt_worker": result.get("worker"), "early_stt": early})
             if key == "check_screen":
                 await self.make_draft()
         finally:
@@ -170,6 +200,9 @@ async def serve(ws: WebSocket, lang: str) -> None:
                     continue
                 was = s.detector.speaking
                 events, turn = await asyncio.to_thread(s.detector.feed, data)
+                if turn is not None:
+                    s.attach_early(turn)
+                s.sync_early()
                 if s.detector.speaking != was or events:
                     await s.send({"type": "vad", "speaking": s.detector.speaking})
             elif msg.get("text"):
@@ -178,6 +211,9 @@ async def serve(ws: WebSocket, lang: str) -> None:
                     break
                 if kind == "end":
                     turn = s.detector.force_end()
+                    if turn is not None:
+                        s.attach_early(turn)
+                    s.sync_early()
             if turn is not None and turn.seconds >= 0.3 and not s.dialogue.finished:
                 if s.turn_no + s.turns.qsize() >= MAX_TURNS:
                     break
@@ -190,6 +226,8 @@ async def serve(ws: WebSocket, lang: str) -> None:
         except Exception:  # noqa: BLE001, S110
             pass
         s.consumer.cancel()
+        if s.early is not None:
+            s.early[1].cancel()
         for t in list(s.tasks):
             try:
                 await asyncio.wait_for(asyncio.shield(t), timeout=60)

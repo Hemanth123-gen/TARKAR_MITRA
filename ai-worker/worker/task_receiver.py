@@ -8,7 +8,8 @@ import logging
 from worker import task_dispatcher
 
 log = logging.getLogger(__name__)
-MAX_PARALLEL = 2  # a 6 GB GPU: more parallel jobs only queue inside Ollama
+MAX_PARALLEL = 2  # LLM/embedding jobs: a 6 GB GPU only queues more of them inside Ollama
+STT_PARALLEL = 2  # speech-to-text has its OWN slots: a citizen on the voice line never waits behind a draft
 
 
 class TaskReceiver:
@@ -16,6 +17,7 @@ class TaskReceiver:
         self.send = send
         self.ollama_url = ollama_url
         self.slots = asyncio.Semaphore(MAX_PARALLEL)
+        self.stt_slots = asyncio.Semaphore(STT_PARALLEL)
         self.busy = 0
 
     async def handle(self, raw: str) -> None:
@@ -25,7 +27,7 @@ class TaskReceiver:
         asyncio.create_task(self._run(msg))
 
     async def _run(self, msg: dict) -> None:
-        async with self.slots:
+        async with self.stt_slots if msg.get("kind") == "stt" else self.slots:
             self.busy += 1
             try:
                 data = await task_dispatcher.dispatch(msg["kind"], msg.get("body") or {}, self.ollama_url)
