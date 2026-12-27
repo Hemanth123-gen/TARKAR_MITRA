@@ -1,5 +1,6 @@
 /** Who is signed in on the staff side (memory only). Restored from the refresh cookie after a reload. */
 import { getToken, setToken } from "@/lib/session";
+import { STAFF_SESSION_ENDED } from "@/services/api";
 import { restoreStaffSession, staffLogout, staffMe } from "@/services/auth.service";
 import type { Me } from "@/types/api";
 
@@ -31,6 +32,16 @@ const listeners = new Set<() => void>();
 function set(s: StaffState) {
   state = s;
   listeners.forEach((l) => l());
+}
+
+// The login ended while a page was open (refresh refused, e.g. 7 days after sign-in): show the sign-in page
+// at once (StaffShell sends anonymous visitors to /officer?next=...), not an error on the current page.
+if (typeof window !== "undefined") {
+  window.addEventListener(STAFF_SESSION_ENDED, () => {
+    if (state.status !== "ready") return;
+    setStaffHint(false);
+    set({ status: "anon" });
+  });
 }
 
 export function staffState(): StaffState {
