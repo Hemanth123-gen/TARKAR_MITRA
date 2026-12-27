@@ -51,6 +51,12 @@ export interface Draft {
   other_issues: OtherIssue[];
 }
 
+/** Extra data a voice draft carries: the spoken name (pre-fills the form) and the spoken read-back. */
+export interface VoiceExtras {
+  citizenName: string | null;
+  readback: { text: string; audio_b64: string | null; fallback_url: string | null } | null;
+}
+
 export interface DraftConfirmIn {
   category_id?: string;
   taluka?: string;

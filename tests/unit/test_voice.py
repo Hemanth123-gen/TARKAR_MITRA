@@ -122,10 +122,10 @@ def test_silence_alone_never_makes_a_turn_and_button_ends_one():
 @pytest.mark.parametrize("lang,turns,expected", [
     ("mr", ["रस्त्यावर मोठा खड्डा पडला आहे सगळे पडत आहेत"], "ask_place"),
     ("mr", ["लोहा तालुक्यात रस्त्यावर मोठा खड्डा पडला आहे"], "ask_since"),
-    ("mr", ["लोहा तालुक्यात रस्त्यावर मोठा खड्डा पडला आहे पाच दिवसांपासून"], "check_screen"),
-    ("hi", ["पानी नहीं आ रहा", "देगलूर तालुका में तीन दिन से पानी नहीं आ रहा है"], "check_screen"),
+    ("mr", ["लोहा तालुक्यात रस्त्यावर मोठा खड्डा पडला आहे पाच दिवसांपासून"], "ask_name"),
+    ("hi", ["पानी नहीं आ रहा", "देगलूर तालुका में तीन दिन से पानी नहीं आ रहा है"], "ask_name"),
     ("en", ["pothole"], "ask_problem"),
-    ("en", ["A big pothole near the Hadgaon bus stand for two weeks"], "check_screen"),
+    ("en", ["A big pothole near the Hadgaon bus stand for two weeks"], "ask_name"),
 ])
 def test_dialogue_asks_only_for_what_is_missing(lang, turns, expected):
     d = dialogue_manager.Dialogue(lang)
@@ -139,7 +139,48 @@ def test_dialogue_never_repeats_a_question_and_stops_after_max_turns():
     d = dialogue_manager.Dialogue("en")
     keys = [d.next_prompt("it is broken") for _ in range(dialogue_manager.MAX_TURNS)]
     assert len(set(k for k in keys if k.startswith("ask_"))) == len([k for k in keys if k.startswith("ask_")])
-    assert keys[-1] == "check_screen" and d.finished
+    assert keys[-1] == "ask_name" and not d.finished
+    assert d.next_prompt("Sunil Patil") == "please_wait" and d.finished
+
+
+@pytest.mark.parametrize("lang,said,name", [
+    ("mr", "माझे नाव सुनील पाटील आहे.", "सुनील पाटील"),
+    ("hi", "मेरा नाम सुनील पाटिल है", "सुनील पाटिल"),
+    ("en", "My name is Sunil Patil.", "Sunil Patil"),
+    ("en", "Asha", "Asha"),
+    ("en", "my name is", None),
+])
+def test_name_is_asked_once_and_kept_out_of_the_complaint_text(lang, said, name):
+    d = dialogue_manager.Dialogue(lang)
+    complaint = {"mr": "लोहा तालुक्यात रस्त्यावर मोठा खड्डा पडला आहे पाच दिवसांपासून",
+                 "hi": "देगलूर तालुका में तीन दिन से पानी नहीं आ रहा है",
+                 "en": "A big pothole near the Hadgaon bus stand for two weeks"}[lang]
+    assert d.next_prompt(complaint) == "ask_name"
+    assert d.next_prompt(said) == "please_wait" and d.finished
+    assert d.name == name
+    assert d.text == complaint              # the name never reaches the AI's complaint text
+
+
+def test_a_bare_greeting_gets_a_greeting_back_once():
+    d = dialogue_manager.Dialogue("mr")
+    assert d.next_prompt("नमस्कार साहेब") == "greet_back"
+    assert d.text == ""                     # the greeting is not part of the complaint
+    assert d.next_prompt("नमस्कार") == "ask_problem"   # a second bare greeting is treated as the complaint
+    e = dialogue_manager.Dialogue("en")
+    assert e.next_prompt("Hello madam") == "greet_back"
+    assert e.next_prompt("Hello, the streetlight in Kinwat is off for a week") == "ask_name"
+
+
+def test_greeting_inside_a_complaint_is_not_a_bare_greeting():
+    d = dialogue_manager.Dialogue("hi")
+    assert d.next_prompt("नमस्ते, देगलूर तालुका में तीन दिन से पानी नहीं आ रहा है") == "ask_name"
+
+
+def test_name_not_heard_twice_still_builds_the_draft():
+    d = dialogue_manager.Dialogue("en")
+    d.next_prompt("A big pothole near the Hadgaon bus stand for two weeks")
+    assert [d.next_prompt("") for _ in range(3)] == ["not_heard", "not_heard", "please_wait"]
+    assert d.finished and d.name is None    # the citizen types the name on screen
 
 
 def test_not_heard_then_typing():

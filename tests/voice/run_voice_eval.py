@@ -73,12 +73,21 @@ async def run_clip(base: str, row: dict, ctx) -> dict:
             if any(m.get("type") == "latency" for m in msgs):
                 break
         deadline = time.perf_counter() + 90
+        name_sent = False
         while time.perf_counter() < deadline:
             if any(m.get("type") == "draft" for m in msgs):
                 break
             lat = [m for m in msgs if m.get("type") == "latency"]
             say = [m for m in msgs if m.get("type") == "say" and m.get("key") not in ("greet", "ack")]
-            if lat and say and say[-1].get("key") != "check_screen":
+            if say and say[-1].get("key") == "ask_name" and not name_sent:
+                name_sent = True  # complete complaint: answer the name question, then the draft is built + read back
+                name_pcm = load_pcm(HERE / "clips" / f"name_{row['language']}.wav")
+                t1 = time.perf_counter()
+                for i in range(0, len(name_pcm), step):
+                    await ws.send(name_pcm[i:i + step])
+                    await asyncio.sleep(max(0, t1 + (i // step + 1) * FRAME_MS / 1000 - time.perf_counter()))
+                continue
+            if lat and say and say[-1].get("key") not in ("ask_name", "please_wait"):
                 break  # the assistant asked a follow-up question: one turn measured
             if any(m.get("type") == "mode" and m.get("value") == "text-only" for m in msgs):
                 break
@@ -87,7 +96,8 @@ async def run_clip(base: str, row: dict, ctx) -> dict:
         rt.cancel()
     tr = next((m for m in msgs if m.get("type") == "transcript"), {})
     lat = next((m for m in msgs if m.get("type") == "latency"), {})
-    draft = next((m["draft"] for m in msgs if m.get("type") == "draft"), None)
+    draft_msg = next((m for m in msgs if m.get("type") == "draft"), None)
+    draft = draft_msg["draft"] if draft_msg else None
     hyp = tr.get("text", "")
     ref_w, hyp_w = norm(out["reference"]), norm(hyp)
     out.update({
@@ -100,6 +110,9 @@ async def run_clip(base: str, row: dict, ctx) -> dict:
         "next_prompt": next((m.get("key") for m in msgs
                              if m.get("type") == "say" and m.get("key") not in ("greet", "ack")), None),
         "draft_category": draft.get("category_id") if draft else None,
+        "citizen_name": draft_msg.get("citizen_name") if draft_msg else None,
+        "readback_text": (draft_msg.get("readback") or {}).get("text") if draft_msg else None,
+        "readback_audio": bool((draft_msg.get("readback") or {}).get("audio_b64")) if draft_msg else None,
         "mode": next((m.get("value") for m in msgs if m.get("type") == "mode"), None),
     })
     return out

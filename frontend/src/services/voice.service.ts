@@ -6,7 +6,7 @@
  * Server -> client: JSON ready | vad | transcript | say | draft | latency | mode | error.
  */
 import type { Lang } from "@/lib/i18n";
-import type { Draft } from "@/types/api";
+import type { Draft, VoiceExtras } from "@/types/api";
 
 export type VoiceMode = "gpu" | "cpu-backup" | "text-only";
 export type VoicePhase = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "closed";
@@ -16,7 +16,7 @@ export type ServerMessage =
   | { type: "vad"; speaking: boolean }
   | { type: "transcript"; text: string; final: boolean }
   | { type: "say"; text: string; audio_url: string | null; audio_b64: string | null }
-  | { type: "draft"; draft: Draft }
+  | { type: "draft"; draft: Draft; citizen_name?: string | null; readback?: VoiceExtras["readback"] }
   | { type: "latency"; end_of_speech_to_first_audio_ms: number }
   | { type: "mode"; value: VoiceMode }
   | { type: "error"; message: string };
@@ -25,7 +25,7 @@ export interface VoiceCallbacks {
   onPhase(phase: VoicePhase): void;
   onTranscript(text: string, final: boolean): void;
   onSay(text: string): void;
-  onDraft(draft: Draft): void;
+  onDraft(draft: Draft, extras: VoiceExtras): void;
   onLatency(ms: number): void;
   onMode(mode: VoiceMode): void;
   /** kind: "denied" (mic permission), "unavailable" (socket/browser), "server" (error frame) */
@@ -199,7 +199,10 @@ export class VoiceSession {
         break;
       case "draft":
         this.gotDraft = true;
-        this.cb.onDraft(msg.draft);
+        this.cb.onDraft(msg.draft, {
+          citizenName: typeof msg.citizen_name === "string" ? msg.citizen_name.slice(0, 80) : null,
+          readback: msg.readback && typeof msg.readback.text === "string" ? msg.readback : null,
+        });
         break;
       case "latency":
         if (typeof msg.end_of_speech_to_first_audio_ms === "number") this.cb.onLatency(msg.end_of_speech_to_first_audio_ms);

@@ -8,7 +8,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { citizenError } from "@/lib/errors";
 import { setDraft } from "@/lib/flow-store";
 import { createDraft } from "@/services/complaint.service";
-import type { Draft } from "@/types/api";
+import type { Draft, VoiceExtras } from "@/types/api";
 
 export default function ChatPage() {
   const { t, lang } = useI18n();
@@ -39,8 +39,8 @@ export default function ChatPage() {
     }
   }
 
-  function onVoiceDraft(draft: Draft) {
-    setDraft(draft, lang, "VOICE");
+  function onVoiceDraft(draft: Draft, extras: VoiceExtras) {
+    setDraft(draft, lang, "VOICE", extras);
     router.push("/complaint");
   }
 

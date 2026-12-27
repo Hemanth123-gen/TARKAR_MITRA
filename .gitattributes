@@ -2,3 +2,5 @@
 *.sh text eol=lf
 Caddyfile text eol=lf
 Dockerfile text eol=lf
+# Official dataset files: byte-exact on every checkout (their SHA-256 is verified when loaded), no line-ending change
+database/seeds/* -text
