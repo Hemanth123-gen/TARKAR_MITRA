@@ -1,5 +1,5 @@
 // Takrar Mitra 3D story (three.js). Drawn completely in code; the woman is an own model (public/story/woman.json).
-// Used by src/components/home/HomeStory.tsx. Types: story3d.d.ts
+// Used by src/components/home/StoryScreen.tsx. Types: story3d.d.ts
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import * as HU from "./human.js";
@@ -95,7 +95,7 @@ export function start(canvas, opt) {
 
   // ---- the woman at the pump
   let W0=null;const HP=[.93,.84],hand=V(),fA=V(),fB=V(),fP=V();const mouth=V();
-  const hph=new THREE.Group();{add(new RoundedBoxGeometry(.071,.15,.0085,4,.004),std({color:0x17181c,metalness:.6,roughness:.3}),null,hph);add(new THREE.PlaneGeometry(.064,.14),new THREE.MeshBasicMaterial({color:0xe4548c,toneMapped:false}),[0,0,.0046],hph,false);hph.visible=false}
+  const hph=new THREE.Group();{add(new RoundedBoxGeometry(.071,.15,.0085,4,.004),std({color:0x17181c,metalness:.6,roughness:.3}),null,hph);add(new THREE.PlaneGeometry(.064,.14),new THREE.MeshBasicMaterial({color:0xb794ea,toneMapped:false}),[0,0,.0046],hph,false);hph.visible=false}
   const ready=HU.load(opt.woman).then(b=>{W0=HU.build(opt.woman,b,{std,tex});W0.root.position.set(1.5,PY,0);W0.root.rotation.y=-Math.PI/2;yard.add(W0.root);const [w,a,n,bb]=opt.woman.H.L.map(z=>V(...z)),wr=W0.B.wrL;hph.position.copy(a).multiplyScalar(.085).addScaledVector(n,.024).addScaledVector(bb,.018);hph.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(bb.clone().cross(n),bb,n));wr.add(hph);lady(0,0,0);shN=4;opt.ready&&opt.ready()});
   let ph0=0,lk=0;
   // pumpK 0..1 how hard she pumps, note 0..1 she stops and looks, talk 0..1 phone near the mouth, read 0..1 phone in front of her
@@ -118,18 +118,18 @@ export function start(canvas, opt) {
   const PS=ui(384,800),scr=add(new THREE.PlaneGeometry(.222,.482),new THREE.MeshBasicMaterial({map:PS.t,toneMapped:false}),[0,0,.0137],ph,false);
   ph.traverse(o=>{o.castShadow=false});let pState="",cStep=0;
   PS.t.generateMipmaps=false;PS.t.minFilter=THREE.LinearFilter;function drawPhone(mode,t){const {g}=PS,w=480,h=1000,X=opt.text();g.setTransform(.8,0,0,.8,0,0);g.textAlign="center";rr(g,0,0,w,h,34,mode==="ask"?"#fff":"#181818");
-    if(mode==="ask"||mode==="yes"){rr(g,0,0,w,h,34,"#fff");g.fillStyle="#5F5560";g.font=F(28,500);g.fillText("TM 1045",w/2,120);g.fillStyle="#1F171C";g.font=F(46);wrap(g,X.ask,w/2,330,w-70,60);rr(g,36,600,w-72,120,28,mode==="yes"?"#0B6E6A":"#A11D57");g.fillStyle="#fff";g.font=F(34);g.fillText(mode==="yes"?X.closed:X.yes,w/2,672);if(mode==="ask"){g.strokeStyle="#1F171C";g.lineWidth=3;g.beginPath();g.roundRect(36,744,w-72,120,28);g.stroke();g.fillStyle="#1F171C";g.fillText(X.no,w/2,816)}}
-    else{g.fillStyle="#fff";g.font=F(30,500);g.fillText(X.listening,w/2,120);for(let i=0;i<72;i++){const a=i/72*6.283,v=Math.abs(Math.sin(i*.42+t*3)*.5+Math.sin(i*1.13-t*5)*.4),l=8+66*v,r=112;g.strokeStyle=v>.55?"#F3B63F":v>.25?"#E4548C":"#8E3A60";g.lineWidth=5;g.lineCap="round";g.beginPath();g.moveTo(w/2+Math.cos(a)*r,390+Math.sin(a)*r);g.lineTo(w/2+Math.cos(a)*(r+l),390+Math.sin(a)*(r+l));g.stroke()}
+    if(mode==="ask"||mode==="yes"){rr(g,0,0,w,h,34,"#fff");g.fillStyle="#5F5560";g.font=F(28,500);g.fillText("TM 1045",w/2,120);g.fillStyle="#1F171C";g.font=F(46);wrap(g,X.ask,w/2,330,w-70,60);rr(g,36,600,w-72,120,28,mode==="yes"?"#0B6E6A":"#6A3FB0");g.fillStyle="#fff";g.font=F(34);g.fillText(mode==="yes"?X.closed:X.yes,w/2,672);if(mode==="ask"){g.strokeStyle="#1F171C";g.lineWidth=3;g.beginPath();g.roundRect(36,744,w-72,120,28);g.stroke();g.fillStyle="#1F171C";g.fillText(X.no,w/2,816)}}
+    else{g.fillStyle="#fff";g.font=F(30,500);g.fillText(X.listening,w/2,120);for(let i=0;i<72;i++){const a=i/72*6.283,v=Math.abs(Math.sin(i*.42+t*3)*.5+Math.sin(i*1.13-t*5)*.4),l=8+66*v,r=112;g.strokeStyle=v>.55?"#F3B63F":v>.25?"#B794EA":"#6A4A9C";g.lineWidth=5;g.lineCap="round";g.beginPath();g.moveTo(w/2+Math.cos(a)*r,390+Math.sin(a)*r);g.lineTo(w/2+Math.cos(a)*(r+l),390+Math.sin(a)*(r+l));g.stroke()}
       g.fillStyle="#fff";g.beginPath();g.roundRect(w/2-22,325,44,84,22);g.fill();g.strokeStyle="#fff";g.lineWidth=9;g.beginPath();g.arc(w/2,385,46,.25,2.9);g.stroke();g.beginPath();g.moveTo(w/2,432);g.lineTo(w/2,458);g.stroke();g.font=F(40);wrap(g,X.say,w/2,690,w-60,58)}
     PS.t.needsUpdate=true}
   // sound rings around the phone
-  const rings=[0,1,2].map(()=>{const m=new THREE.Mesh(new THREE.TorusGeometry(.14,.0022,8,90),new THREE.MeshBasicMaterial({color:0xe4548c,transparent:true,toneMapped:false,depthWrite:false}));m.visible=false;scene.add(m);return m});
+  const rings=[0,1,2].map(()=>{const m=new THREE.Mesh(new THREE.TorusGeometry(.14,.0022,8,90),new THREE.MeshBasicMaterial({color:0xb794ea,transparent:true,toneMapped:false,depthWrite:false}));m.visible=false;scene.add(m);return m});
 
   // ---- the complaint card
   const card=new THREE.Group();scene.add(card);const CS=ui(900,560);const cm=add(new RoundedBoxGeometry(1.8,1.12,.03,4,.015),M.white,null,card);
   const _c=card.children[0].renderOrder=20,cf=add(new THREE.PlaneGeometry(1.78,1.1),new THREE.MeshBasicMaterial({map:CS.t,toneMapped:false}),[0,0,.0165],card,false),cb=add(new THREE.PlaneGeometry(1.78,1.1),new THREE.MeshBasicMaterial({map:CS.t,toneMapped:false}),[0,0,-.0165],card,false);cb.rotation.y=Math.PI;cb.visible=false;cf.renderOrder=21;[cm,cf].forEach(o=>{o.material=o.material.clone();o.material.depthTest=false;o.material.transparent=true;o.castShadow=false});cf.material.map=CS.t;
-  function drawCard(){const {g,w,h}=CS,X=opt.text();rr(g,0,0,w,h,0,"#fff");g.textAlign="left";rr(g,44,40,80,80,20,"#A11D57");g.strokeStyle="#fff";g.lineWidth=8;g.lineCap="round";[[62,12],[73,24],[84,38],[95,24],[106,12]].forEach(([x,l])=>{g.beginPath();g.moveTo(x,80-l/1.4);g.lineTo(x,80+l/1.4);g.stroke()});g.fillStyle="#1F171C";g.font=F(50);g.fillText("TM 1045",150,98);g.fillStyle="#5F5560";g.font=F(34,500);wrap(g,"“"+X.say+"”",44,182,w-88,46);
-    X.rows.forEach(([k,v],i)=>{const y=282+i*90;rr(g,44,y,w-88,78,18,cStep>i?"#E0F1EF":"#F6F3F5");g.fillStyle="#5F5560";g.font=F(30,500);g.fillText(k,72,y+50);if(cStep>i){g.fillStyle="#1F171C";g.font=F(34);g.fillText(v,330,y+51)}});CS.t.needsUpdate=true}
+  function drawCard(){const {g,w,h}=CS,X=opt.text();rr(g,0,0,w,h,0,"#fff");g.textAlign="left";rr(g,44,40,80,80,20,"#6A3FB0");g.strokeStyle="#fff";g.lineWidth=8;g.lineCap="round";[[62,12],[73,24],[84,38],[95,24],[106,12]].forEach(([x,l])=>{g.beginPath();g.moveTo(x,80-l/1.4);g.lineTo(x,80+l/1.4);g.stroke()});g.fillStyle="#1F171C";g.font=F(50);g.fillText("TM 1045",150,98);g.fillStyle="#5F5560";g.font=F(34,500);wrap(g,"“"+X.say+"”",44,182,w-88,46);
+    X.rows.forEach(([k,v],i)=>{const y=282+i*90;rr(g,44,y,w-88,78,18,cStep>i?"#E6DAF4":"#F6F3F5");g.fillStyle="#5F5560";g.font=F(30,500);g.fillText(k,72,y+50);if(cStep>i){g.fillStyle="#1F171C";g.font=F(34);g.fillText(v,330,y+51)}});CS.t.needsUpdate=true}
 
   // ---- routes: three possible offices, rules choose one
   const office=V(58,6.2,39), A0=V(T.x,4,T.z);
@@ -137,7 +137,7 @@ export function start(canvas, opt) {
   const route=goal.map(([p,c],i)=>{const m=A0.clone().lerp(p,.5);m.y=i?34:40;const cv=new THREE.QuadraticBezierCurve3(A0.clone(),m,p.clone()),g=new THREE.TubeGeometry(cv,160,i?.28:.42,10);const o=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:i?.75:1,fog:false,toneMapped:false}));scene.add(o);return{cv,o,n:g.index.count}});
   // office roof: name and time ring
   const RS=ui(1400,360),roof=add(new THREE.PlaneGeometry(26,6.7),new THREE.MeshStandardMaterial({map:RS.t,transparent:true,roughness:.8,emissive:0xff6aa6,emissiveMap:RS.t,emissiveIntensity:0}),[55.5,6.06,38.5],scene,false);roof.rotation.set(-Math.PI/2,0,-Math.atan2(322,310));
-  function drawRoof(){const {g,w,h}=RS;g.clearRect(0,0,w,h);g.fillStyle="#A11D57";g.textAlign="center";let n=150;g.font=F(n);const t=opt.text().dept;while(g.measureText(t).width>w-40&&n>40){n-=4;g.font=F(n)}g.fillText(t,w/2,h/2+n/3);RS.t.needsUpdate=true}
+  function drawRoof(){const {g,w,h}=RS;g.clearRect(0,0,w,h);g.fillStyle="#6A3FB0";g.textAlign="center";let n=150;g.font=F(n);const t=opt.text().dept;while(g.measureText(t).width>w-40&&n>40){n-=4;g.font=F(n)}g.fillText(t,w/2,h/2+n/3);RS.t.needsUpdate=true}
   const rim=new THREE.Mesh(new THREE.TorusGeometry(31,.35,10,160),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.35,fog:false}));rim.rotation.x=-Math.PI/2;rim.position.set(58,9,39);scene.add(rim);
   const tg=new THREE.TorusGeometry(31,.75,12,240),clock=new THREE.Mesh(tg,new THREE.MeshBasicMaterial({color:0x2fb6ad,fog:false,toneMapped:false}));clock.rotation.set(-Math.PI/2,0,0);clock.scale.y=-1;clock.material.side=2;const ck=new THREE.Group();ck.add(clock);ck.rotation.y=Math.PI*.75;ck.position.copy(rim.position);scene.add(ck);
   // torus index order is ring by ring, so build a version ordered along the arc
@@ -149,7 +149,7 @@ export function start(canvas, opt) {
    for(const[x,z]of[[-.88,1.55],[.88,1.55],[-.88,-1.5],[.88,-1.5]]){const w=add(new THREE.CylinderGeometry(.38,.38,.26,28),rub,[x,.38,z],t);w.rotation.z=Math.PI/2;const c=add(new THREE.CylinderGeometry(.2,.2,.27,18),steel,[x,.38,z],t);c.rotation.z=Math.PI/2}
    for(let i=0;i<4;i++){const p=add(new THREE.CylinderGeometry(.11,.11,2.6,18,1,false),M.blue,[-.5+i*.3,1.17+(i%2)*.06,-1.3],t);p.rotation.x=Math.PI/2}
    for(const x of[-.65,.65]){add(new RoundedBoxGeometry(.36,.16,.06,2,.03),std({color:0xfff6dd,emissive:0xfff0c8,emissiveIntensity:1.2}),[x,.82,2.5],t);add(new RoundedBoxGeometry(.2,.2,.05,2,.02),std({color:0xa0141c,emissive:0x700,emissiveIntensity:.6}),[x*1.2,.9,-2.52],t)}
-   add(new RoundedBoxGeometry(.5,.12,.2,3,.05),std({color:0xf59a14,emissive:0xff8a00,emissiveIntensity:1.4}),[0,1.84,.8],t);const s=ui(512,128);s.g.fillStyle="#A11D57";s.g.font=F(54);s.g.textAlign="center";s.g.fillText("Water repair",256,82);s.t.needsUpdate=true;for(const k of[-1,1]){const p=add(new THREE.PlaneGeometry(1.5,.38),new THREE.MeshStandardMaterial({map:s.t,transparent:true}),[k*.962,1.22,-1.35],t,false);p.rotation.y=k*Math.PI/2}}
+   add(new RoundedBoxGeometry(.5,.12,.2,3,.05),std({color:0xf59a14,emissive:0xff8a00,emissiveIntensity:1.4}),[0,1.84,.8],t);const s=ui(512,128);s.g.fillStyle="#6A3FB0";s.g.font=F(54);s.g.textAlign="center";s.g.fillText("Water repair",256,82);s.t.needsUpdate=true;for(const k of[-1,1]){const p=add(new THREE.PlaneGeometry(1.5,.38),new THREE.MeshStandardMaterial({map:s.t,transparent:true}),[k*.962,1.22,-1.35],t,false);p.rotation.y=k*Math.PI/2}}
   const road=new THREE.CatmullRomCurve3([[1690,860],[1755,760],[1700,690],[1560,668],[1300,612],[1120,585],[960,590],[860,650],[770,725],[708,772]].map(([x,y])=>{const p=px(x,y);return V(p[0],0,p[1])}));
   const pit=new THREE.Group();pit.position.set(PIT[0],0,PIT[1]);scene.add(pit);
   {const s=soil.clone();s.repeat.set(1.4,.6);const m=std({map:s,bumpMap:s,bumpScale:3,roughness:1,color:0xb09a80,side:2});const wall=(w,h,p,r)=>{const o=add(new THREE.PlaneGeometry(w,h),m,p,pit,false);o.rotation.set(...r)};wall(3.1,1.56,[0,-1.05,0],[-Math.PI/2,0,0]);wall(3.1,1.05,[0,-.525,-.78],[0,0,0]);wall(3.1,1.05,[0,-.525,.78],[0,Math.PI,0]);wall(1.56,1.05,[-1.55,-.525,0],[0,Math.PI/2,0]);wall(1.56,1.05,[1.55,-.525,0],[0,-Math.PI/2,0]);

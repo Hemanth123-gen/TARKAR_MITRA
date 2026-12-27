@@ -51,6 +51,12 @@ export interface Draft {
   other_issues: OtherIssue[];
 }
 
+/** Extra data a voice draft carries: the spoken name (pre-fills the form) and the spoken read-back. */
+export interface VoiceExtras {
+  citizenName: string | null;
+  readback: { text: string; audio_b64: string | null; fallback_url: string | null } | null;
+}
+
 export interface DraftConfirmIn {
   category_id?: string;
   taluka?: string;
@@ -228,6 +234,16 @@ export interface IncidentGroup {
   members: (StaffView & { member_status: string })[];
   hidden_members: number;
   pending_suggestions: number;
+}
+
+/** GET /insights/bottlenecks (supervisor only): exact district counts and where work is stuck. */
+export interface Bottlenecks {
+  as_of: string;
+  summary: { open: number; late: number; near_deadline: number; escalated: number; sensitive_open: number };
+  departments: {
+    department_id: string | null; department: string | null; open: number; late: number; near_deadline: number;
+    escalated: number; has_officer: boolean; average_wait_hours: number; main_cause: string | null; main_cause_text: string | null;
+  }[];
 }
 
 /** GET /insights/hotspots: officers get their own department, supervisors and admins the whole district. */

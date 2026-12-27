@@ -1,5 +1,5 @@
 import { api, refreshStaffToken } from "@/services/api";
-import { setToken } from "@/lib/session";
+import { setCitizenMobile, setToken } from "@/lib/session";
 import type { LoginStep, Me, TokenOut } from "@/types/api";
 
 /** Staff step 1: username + password. Returns the next step ("totp" or "enroll") and a short step token. */
@@ -46,9 +46,11 @@ export function citizenOtpRequest(mobile: string): Promise<{ message: string }> 
 
 export async function citizenOtpVerify(mobile: string, code: string): Promise<void> {
   const out = await api<TokenOut>("/auth/citizen/otp/verify", { method: "POST", body: { mobile, code } });
+  setCitizenMobile(mobile);
   setToken("citizen", out.access_token, out.expires_in);
 }
 
 export function citizenLogout(): void {
+  setCitizenMobile(null);
   setToken("citizen", null);
 }
