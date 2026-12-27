@@ -8,6 +8,8 @@
 import { getToken, setToken, type TokenKind } from "@/lib/session";
 
 export const API_BASE = "/api/v1";
+/** Sent on window when the server refused the refresh cookie (login over, e.g. the 7-day limit): lib/staff-store signs out. */
+export const STAFF_SESSION_ENDED = "tm:staff-session-ended";
 
 export class ApiError extends Error {
   status: number; // 0 = network error / timeout
@@ -45,6 +47,7 @@ export function refreshStaffToken(): Promise<boolean> {
         });
         if (!res.ok) {
           setToken("staff", null);
+          if (res.status === 401) window.dispatchEvent(new Event(STAFF_SESSION_ENDED));
           return false;
         }
         const data = (await res.json()) as { access_token: string; expires_in: number };
