@@ -3,13 +3,14 @@ import { useState } from "react";
 import NandedMap from "@/components/maps/NandedMap";
 import Tile from "@/components/staff/Tile";
 import { deadlineOf, isOpen, plural } from "@/lib/work";
-import type { Hotspots, Me, StaffView } from "@/types/api";
+import type { Bottlenecks, Hotspots, Me, StaffView } from "@/types/api";
 
 const RAMP = ["#fbe9f0", "#f2bfd2", "#e288a9", "#c44577", "#8d1746"];
 
 /** Whole district: compare the 16 talukas and the departments. Officers never see this page. */
-export default function DistrictBoard({ me, rows, spots, names, slaDays, now }: {
-  me: Me; rows: StaffView[]; spots: Hotspots | null; names: Map<string, string>; slaDays: Map<string, number>; now: number;
+export default function DistrictBoard({ me, rows, spots, insight, names, slaDays, now }: {
+  me: Me; rows: StaffView[]; spots: Hotspots | null; insight: Bottlenecks | null; names: Map<string, string>;
+  slaDays: Map<string, number>; now: number;
 }) {
   const [mode, setMode] = useState<"all" | "risk">("all");
   const [taluka, setTaluka] = useState<string | null>(null);
@@ -21,8 +22,19 @@ export default function DistrictBoard({ me, rows, spots, names, slaDays, now }: 
   // Sensitive tickets are never counted per department: a small number could point to a person.
   const by = new Map<string, StaffView[]>();
   open.filter((g) => !g.sensitive && g.department_id).forEach((g) => by.set(g.department_id!, [...(by.get(g.department_id!) ?? []), g]));
-  const depts = [...by].map(([id, v]) => ({ id, n: v.length, late: v.filter((g) => state(g) === "late").length, soon: v.filter((g) => state(g) === "soon").length }))
+  const listed = [...by].map(([id, v]) => ({ id, n: v.length, late: v.filter((g) => state(g) === "late").length,
+    soon: v.filter((g) => state(g) === "soon").length, cause: null as string | null }))
     .sort((a, b) => b.late - a.late || b.soon - a.soon || b.n - a.n);
+  // Supervisor: exact numbers for the whole district from the server (already sorted: most late work first).
+  // Admin: the server keeps these to the supervisor, so the numbers below come from the 500 most urgent tickets.
+  const depts = insight ? insight.departments.filter((d) => d.department_id).map((d) => ({
+    id: d.department_id!, n: d.open, late: d.late, soon: d.near_deadline, cause: d.main_cause_text })) : listed;
+  // Supervisor tiles count non-sensitive tickets (like the late / due-soon numbers); sensitive ones are one separate total.
+  const total = insight ? insight.summary.open : open.length;
+  const sensitive = insight?.summary.sensitive_open ?? 0;
+  const lateNow = insight ? insight.summary.late : late;
+  const dueSoon = insight ? insight.summary.near_deadline : soon;
+  const partial = !insight && rows.length >= 500;
   const most = Math.max(1, ...depts.map((d) => d.n));
 
   const at = new Map((spots?.spots ?? []).map((s) => [s.taluka, s]));
@@ -37,8 +49,10 @@ export default function DistrictBoard({ me, rows, spots, names, slaDays, now }: 
   return (
     <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile value={open.length} label="open in the district" tone="white" /><Tile value={late} label="late now" tone="red" />
-        <Tile value={soon} label="due soon" tone="yellow" />
+        <Tile value={total} tone="white" label={partial ? "open (500 most urgent shown)"
+          : sensitive ? `open in the district (+${sensitive} sensitive, counted separately)` : "open in the district"} />
+        <Tile value={lateNow} label="late now" tone="red" />
+        <Tile value={dueSoon} label="due soon" tone="yellow" />
         <Tile value={depts.filter((d) => d.late).length} label={`of ${depts.length} departments have late work`} tone="wine" />
       </div>
       <section className="card space-y-4" aria-labelledby="cmp-t">
@@ -89,16 +103,18 @@ export default function DistrictBoard({ me, rows, spots, names, slaDays, now }: 
             </div>
           </div>
         )}
-        <p className="text-sm">The map shows {onMap} of {open.length} open complaints. Sensitive complaints are never on the map.{hides ? " A problem with fewer than 3 complaints in one taluka is also left out, so no person can be found. The sign – means the numbers there are too small to show." : ""}</p>
+        <p className="text-sm">The map shows {onMap} of {total} open complaints. Sensitive complaints are never on the map.{hides ? " A problem with fewer than 3 complaints in one taluka is also left out, so no person can be found. The sign – means the numbers there are too small to show." : ""}</p>
       </section>
       <section className="card" aria-labelledby="dep-t">
         <h2 id="dep-t" className="text-2xl font-semibold sm:text-3xl">Compare the departments</h2>
-        <p className="text-muted">The department with the most late work is at the top. Sensitive complaints are not counted here.</p>
+        <p className="text-muted">The department with the most late work is at the top. Sensitive complaints are not counted here.
+          {partial ? " Counted from the 500 most urgent tickets." : ""}</p>
         <table className="mt-4 w-full text-left text-sm">
           <thead className="text-muted"><tr><th scope="col" className="py-2">Department</th><th scope="col" className="hidden sm:table-cell">Open work</th>
             <th scope="col" className="px-2">Open</th><th scope="col" className="px-2">Late</th><th scope="col" className="px-2">Due soon</th></tr></thead>
           <tbody>{(all ? depts : depts.slice(0, 8)).map((d) => (
-            <tr key={d.id} className="border-t border-gray-200"><th scope="row" className="py-3 text-base">{names.get(d.id) ?? d.id}</th>
+            <tr key={d.id} className="border-t border-gray-200"><th scope="row" className="py-3 text-base">{names.get(d.id) ?? d.id}
+              {d.cause && <span className="block text-sm font-normal text-muted">{d.cause}</span>}</th>
               <td className="hidden w-2/5 sm:table-cell"><span className="flex h-4 gap-0.5 overflow-hidden rounded" style={{ width: `${(d.n / most) * 100}%` }} title={plural(d.n, "complaint", "complaints")}>
                 <i style={{ flex: d.late, background: "#d8432f" }} /><i style={{ flex: d.soon, background: "#f3b63f" }} /><i style={{ flex: d.n - d.late - d.soon, background: "#e9b9cb" }} /></span></td>
               <td className="px-2">{d.n}</td><td className={`px-2 ${d.late ? "font-bold text-red-700" : ""}`}>{d.late}</td><td className="px-2">{d.soon}</td></tr>))}</tbody>

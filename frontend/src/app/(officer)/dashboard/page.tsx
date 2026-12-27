@@ -9,7 +9,7 @@ import { useLoad } from "@/hooks/useLoad";
 import { useMe } from "@/hooks/useMe";
 import { useNow } from "@/hooks/useNow";
 import { api } from "@/services/api";
-import { getCategories, getHotspots, listAlerts, listAllGrievances } from "@/services/complaint.service";
+import { getBottlenecks, getCategories, getHotspots, listAlerts, listAllGrievances } from "@/services/complaint.service";
 import { ALL_STATUSES, type AiHealth, type AlertRow } from "@/types/api";
 
 function Stat({ label, value, tone = "default", href }: { label: string; value: number | string; tone?: "default" | "warn" | "bad"; href?: string }) {
@@ -34,14 +34,16 @@ export default function DashboardPage() {
   // on its own: this check takes seconds when the AI computer is off, and the complaints must not wait for it
   const { data: health } = useLoad(() => api<AiHealth>("/health/ai").catch(() => null), "ai");
   const load = useLoad(async () => {
-    const [rows, alerts, cats, spots, names] = await Promise.all([
+    const [rows, alerts, cats, spots, names, insight] = await Promise.all([
       listAllGrievances(500),
       canAlerts ? listAlerts(true).catch(() => [] as AlertRow[]) : Promise.resolve([] as AlertRow[]),
       getCategories(),
       district ? getHotspots().catch(() => null) : Promise.resolve(null),
       district ? departmentNames().catch(() => new Map<string, string>()) : Promise.resolve(new Map<string, string>()),
+      // exact counts for the whole district (the ticket list above stops at the 500 most urgent)
+      me?.role === "SUPERVISOR" ? getBottlenecks().catch(() => null) : Promise.resolve(null),
     ]);
-    return { rows, alerts, spots, names, slaDays: new Map(cats.map((c) => [c.category_id, c.sla_days])) };
+    return { rows, alerts, spots, names, insight, slaDays: new Map(cats.map((c) => [c.category_id, c.sla_days])) };
   }, `${me?.role ?? ""}`);
 
   return (
@@ -57,7 +59,7 @@ export default function DashboardPage() {
         </button>
       </div>
       <LoadState {...load}>
-        {({ rows, alerts, spots, names, slaDays }) => {
+        {({ rows, alerts, spots, names, insight, slaDays }) => {
           const open = rows.filter((g) => g.status !== "CLOSED");
           const overdue = open.filter((g) => g.sla_due_at && new Date(g.sla_due_at).getTime() < now).length;
           const review = rows.filter((g) => g.status === "HUMAN_REVIEW").length;
@@ -70,7 +72,7 @@ export default function DashboardPage() {
             .map(([label, value]) => ({ label: label.length > 18 ? `${label.slice(0, 17)}…` : label, value }));
           return (
             <>
-              {district && me ? <DistrictBoard me={me} rows={rows} spots={spots} names={names} slaDays={slaDays} now={now} />
+              {district && me ? <DistrictBoard me={me} rows={rows} spots={spots} insight={insight} names={names} slaDays={slaDays} now={now} />
                 : <OfficerBoard rows={rows} slaDays={slaDays} now={now} />}
               <h2 className="pt-4 text-2xl font-semibold text-brand-800">More numbers</h2>
               <p className="text-sm">Counts of the tickets visible to your role (up to 500 most urgent).</p>

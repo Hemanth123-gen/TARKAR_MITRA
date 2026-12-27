@@ -1,7 +1,7 @@
 import { api, newIdempotencyKey } from "@/services/api";
 import type { Lang } from "@/lib/i18n";
 import type {
-  AlertRow, Category, Department, Draft, DraftConfirmIn, DuplicatesOut, GrievanceCreated, Hotspots, IncidentGroup,
+  AlertRow, Bottlenecks, Category, Department, Draft, DraftConfirmIn, DuplicatesOut, GrievanceCreated, Hotspots, IncidentGroup,
   PublicView, StaffView, StatusName, TimelineRow,
 } from "@/types/api";
 
@@ -83,6 +83,11 @@ export async function listAllGrievances(max = 500): Promise<StaffView[]> {
   const rest = await Promise.all(offsets.map((offset) => listGrievances({ limit: 100, offset })));
   const seen = new Set<string>();
   return [first, ...rest].flat().filter((g) => (seen.has(g.grievance_id) ? false : (seen.add(g.grievance_id), true)));
+}
+
+/** Exact district numbers (supervisor only; the server says 403 to everyone else). */
+export function getBottlenecks() {
+  return api<Bottlenecks>("/insights/bottlenecks", { auth: "staff" });
 }
 
 export function getHotspots() {
