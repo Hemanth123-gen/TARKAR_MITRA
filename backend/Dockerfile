@@ -18,4 +18,6 @@ USER takrar
 EXPOSE 8000
 # Real client IP for per-IP rate limits: the API has no published port, only Caddy reaches it, and Caddy
 # overwrites X-Forwarded-For with the real client address (incoming values from the internet are ignored).
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# Live update streams stay open for minutes: on restart, wait at most 5 s for them (browsers reconnect).
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", \
+     "--timeout-graceful-shutdown", "5"]

@@ -79,6 +79,22 @@ Short names used below: **Staff** = OFFICER, SENSITIVE_OFFICER, SUPERVISOR, ADMI
 | POST | `/webhooks/{department_id}` | n8n (HMAC signature) | Mock department system receives a work order. Needs `X-Takrar-Signature` (5-minute window); same `event_id` stored once |
 | GET | `/webhooks/{department_id}/inbox` | OFFICER (own dept), SUPERVISOR | Work orders received by that department |
 
+## Dashboards and live updates (`insights.py`, `events.py`)
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/insights/bottlenecks` | SUPERVISOR | Where tickets are stuck: departments (worst first, each with one `main_cause`), stages with average wait, talukas, repeated problems, late share of past cases. Sensitive tickets appear only as one overall number |
+| GET | `/insights/hotspots` | Staff | Map points per taluka (`lat`, `lng`, open, late, top problems). OFFICER: own department; ADMIN: cells under 3 hidden; no sensitive tickets. Positions are taluka towns, not addresses |
+| GET | `/events` | Staff | Live updates (Server-Sent Events) for tickets and alerts the role may see. Ends with `expired` when the login token ends |
+| GET | `/events/track` | `X-Tracking-Token` header, or citizen login | Live updates for one complaint, or for all own complaints |
+
+Live events: `ready`, `ticket {grievance_id, status}`, `alert {grievance_id, alert_id, kind, level}`, `resync` (reload
+the list), `expired` (get a new token, connect again). They carry IDs only; the screen then calls the normal API.
+Tokens go in headers, never in the URL, so read the stream with `fetch()` (the browser's `EventSource` cannot send
+headers). After `ready`, load the list once; then update it on each event.
+
+`main_cause` values: `NO_OFFICER`, `WAITING_FOR_OFFICER`, `WAITING_FOR_REVIEW`, `NOT_STARTED`, `WORK_IS_SLOW`, `MIXED`,
+or null when nothing is late or near its deadline.
+
 ## Administration and audit (`features.py`, `audit.py`, `worker.py`, `demo.py`, `public.py`)
 | Method | Path | Who | What |
 |---|---|---|---|

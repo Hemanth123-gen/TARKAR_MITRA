@@ -3,7 +3,7 @@
  * It never caches API responses (/api/*), tracking pages, or any page with personal data:
  * page navigations always go to the network; only when offline is the generic /offline page shown.
  */
-const VERSION = "tm-shell-v1";
+const VERSION = "tm-shell-v2";
 const SHELL = [
   "/offline",
   "/manifest.json",
