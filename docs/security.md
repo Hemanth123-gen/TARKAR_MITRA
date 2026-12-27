@@ -12,8 +12,11 @@ This page sums up the controls and where they live in the code. Related document
 - 5 wrong passwords or codes → account locked 15 minutes. Login rate limits per IP and per username.
 - Access token: 15 minutes, **EdDSA (Ed25519) JWT**; only EdDSA is accepted (blocks `alg=none` tricks); issuer,
   audience, expiry and token type are checked.
-- Refresh token: 7 days, random, stored as a SHA-256 hash, sent only as an `HttpOnly; Secure; SameSite=Strict`
-  cookie limited to `/api/v1/auth`. It rotates on each use; reusing an old one ends every session in that family.
+- Refresh token: absolute 7-day limit from login, random, stored as a SHA-256 hash, sent only as an
+  `HttpOnly; Secure; SameSite=Strict` cookie limited to `/api/v1/auth`. It rotates on each use, but a new token keeps
+  the expiry of the one it replaces (the cookie lives only for the time left), so using the app does not extend
+  the session: 7 days after the password + 2-step login, the officer must sign in again. Reusing an old token ends
+  every session in that family.
 
 **Citizens** need no account to complain.
 - "My complaints": mobile → 6-digit OTP (5 minutes, 5 tries, stored hashed and bound to the number) → 30-minute
