@@ -1,6 +1,6 @@
 "use client";
 import { useSyncExternalStore } from "react";
-import { getCreated, getDraft } from "@/lib/flow-store";
+import { getCreated, getDraft, getVoiceExtras } from "@/lib/flow-store";
 
 const noop = () => () => {};
 
@@ -11,4 +11,8 @@ export function useFlowDraft() {
 
 export function useFlowCreated() {
   return useSyncExternalStore(noop, getCreated, () => null);
+}
+
+export function useVoiceExtras() {
+  return useSyncExternalStore(noop, getVoiceExtras, () => null);
 }

@@ -15,6 +15,9 @@ PROMPTS: dict[str, dict[str, str]] = {
         "check_screen": "धन्यवाद. कृपया स्क्रीनवरील तपशील तपासा.",
         "not_heard": "माफ करा, ऐकू आले नाही. कृपया पुन्हा सांगा.",
         "type_instead": "कृपया तुमची तक्रार स्क्रीनवर टाईप करा.",
+        "greet_back": "नमस्कार! कृपया तुमची तक्रार सांगा.",
+        "ask_name": "तुमचे नाव काय आहे?",
+        "please_wait": "धन्यवाद. तुमची तक्रार तयार करत आहे, कृपया थोडा वेळ थांबा.",
     },
     "hi": {  # review
         "greet": "नमस्ते! अपनी शिकायत बताइए.",
@@ -25,6 +28,9 @@ PROMPTS: dict[str, dict[str, str]] = {
         "check_screen": "धन्यवाद. कृपया स्क्रीन पर दिया विवरण जाँच लीजिए.",
         "not_heard": "माफ़ कीजिए, सुनाई नहीं दिया. कृपया फिर से बोलिए.",
         "type_instead": "कृपया अपनी शिकायत स्क्रीन पर टाइप कीजिए.",
+        "greet_back": "नमस्ते! कृपया अपनी शिकायत बताइए.",
+        "ask_name": "आपका नाम क्या है?",
+        "please_wait": "धन्यवाद. आपकी शिकायत तैयार हो रही है, कृपया थोड़ा इंतज़ार कीजिए.",
     },
     "en": {
         "greet": "Namaste! Please tell me your complaint.",
@@ -35,6 +41,9 @@ PROMPTS: dict[str, dict[str, str]] = {
         "check_screen": "Thank you. Please check the details on your screen.",
         "not_heard": "Sorry, I could not hear that. Please say it again.",
         "type_instead": "Please type your complaint on the screen.",
+        "greet_back": "Namaste! Please tell me your complaint.",
+        "ask_name": "What is your name?",
+        "please_wait": "Thank you. I am preparing your complaint, please wait a moment.",
     },
 }
 

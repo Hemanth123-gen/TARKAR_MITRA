@@ -7,7 +7,7 @@ import ErrorBox from "@/components/shared/ErrorBox";
 import Spinner from "@/components/shared/Spinner";
 import { useI18n } from "@/hooks/useI18n";
 import { citizenError } from "@/lib/errors";
-import { setCreated } from "@/lib/flow-store";
+import { getVoiceExtras, setCreated } from "@/lib/flow-store";
 import { TALUKAS, type Dict } from "@/lib/i18n";
 import { ApiError } from "@/services/api";
 import { confirmDraft, getCategories } from "@/services/complaint.service";
@@ -33,7 +33,7 @@ export default function DraftReview({ draft }: { draft: Draft }) {
   const [taluka, setTaluka] = useState(draft.taluka ?? "");
   const [locality, setLocality] = useState(draft.locality ?? "");
   const [keep, setKeep] = useState<string[]>(draft.other_issues.map((o) => o.category_id));
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => getVoiceExtras()?.citizenName ?? ""); // spoken name: citizen can fix it
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [consent, setConsent] = useState(false);

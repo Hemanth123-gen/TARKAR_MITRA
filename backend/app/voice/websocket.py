@@ -2,13 +2,14 @@
 
 client -> server   binary: 16 kHz mono PCM16 LE frames (~20 ms) | {"type":"end"} | {"type":"stop"} | {"type":"barge_in"}
 server -> client   {"type":"ready"} {"type":"mode"} {"type":"vad"} {"type":"transcript"} {"type":"say"}
-                   {"type":"latency"} {"type":"draft"} {"type":"error"}
+                   {"type":"latency"} {"type":"draft", "draft", "citizen_name", "readback"} {"type":"error"}
 
 Reply path per turn (no LLM): end-of-speech -> instant cached "ack" -> speech-to-text (worker) -> next question
 chosen by code (cached audio). Speech-to-text usually starts EARLY, during the end-of-speech wait, on exactly
 the audio the turn will have (gateway.py module doc); its result is used only when the audio matches.
-After the last question the Intake agent builds the draft in the background, exactly like a typed complaint,
-and the citizen confirms it on screen. Every turn's audio is stored encrypted
+After the last question (the citizen's name) we say "please wait", the Intake agent builds the draft exactly
+like a typed complaint, and the draft is sent with a spoken read-back (readback.py) and the name; the citizen
+checks it, types the mobile number and taps Submit on screen. Every turn's audio is stored encrypted
 and deleted after 30 days.
 """
 from __future__ import annotations
@@ -30,7 +31,7 @@ from app.core.unit_of_work import UnitOfWork
 from app.database.connection import get_sessionmaker
 from app.database.models import VoiceRecording
 from app.security import encryption, rate_limit
-from app.voice import audio_cache, stt
+from app.voice import audio_cache, readback, stt
 from app.voice.dialogue_manager import Dialogue
 from app.voice.gateway import TurnDetector
 
@@ -140,7 +141,7 @@ class Session:
                              "end_of_speech_to_question_ms": round((time.perf_counter() - turn.last_speech_at) * 1000),
                              "silence_wait_ms": turn.silence_ms, "stt_ms": result.get("ms"),
                              "stt_worker": result.get("worker"), "early_stt": early})
-            if key == "check_screen":
+            if key == "please_wait":
                 await self.make_draft()
         finally:
             self.busy = False
@@ -155,7 +156,9 @@ class Session:
             async with UnitOfWork(db):
                 await db.execute(update(VoiceRecording).where(VoiceRecording.session_id == self.id)
                                  .values(draft_id=view.draft_id))
-        await self.send({"type": "draft", "draft": out.model_dump(mode="json")})
+        draft = out.model_dump(mode="json")
+        await self.send({"type": "draft", "draft": draft, "citizen_name": self.dialogue.name,
+                         "readback": await readback.build(draft, self.lang)})
 
     async def store(self, turn, text: str, engine: str | None) -> None:
         """Encrypted audio + transcript; removed after 30 days by the voice_retention job."""

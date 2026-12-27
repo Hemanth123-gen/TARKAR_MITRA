@@ -20,7 +20,21 @@ Agentic AI grievance redressal for Marathi, Hindi and English. Team **3 Agents**
 | 7 | Voice (IndicConformer mr/hi, faster-whisper en, Piper + cached prompts, VAD, barge-in) | Next |
 | — | Web app (Next.js PWA: citizen chat + officer dashboard + Trust Centre page) | Last |
 
-## Run locally (Windows / Linux)
+## Run on any laptop: one command
+
+Needs only Docker Desktop (Windows / Mac / Linux). After `git clone`, from the repo folder:
+
+```bash
+./start.sh                                             # Mac / Linux / Git Bash
+powershell -ExecutionPolicy Bypass -File .\start.ps1   # Windows PowerShell
+```
+
+The first run creates `.env` with fresh secrets for that laptop (never committed), builds and starts every
+service, downloads the AI models (~3 GB, or uses Ollama if it already runs on the laptop), and creates demo staff
++ tickets. Then open https://localhost (accept the local certificate once). Logins are in `secrets/` (git-ignored).
+Voice speech-to-text also needs the laptop AI worker (below); without it the app politely asks to type.
+
+## Run locally, step by step (Windows / Linux)
 
 Needs Docker Desktop and Python 3.12 (via `uv`).
 

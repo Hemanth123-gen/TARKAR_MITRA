@@ -2,13 +2,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { VoiceSession, voiceSupported, type VoiceMode, type VoicePhase } from "@/services/voice.service";
-import type { Draft } from "@/types/api";
+import type { Draft, VoiceExtras } from "@/types/api";
 
 const noopSubscribe = () => () => {};
 
 interface Props {
   /** The voice agent produced a draft: go to the confirmation screen. */
-  onDraft(draft: Draft): void;
+  onDraft(draft: Draft, extras: VoiceExtras): void;
   /** Copy the (edited) transcript into the typing box. */
   onUseTranscript(text: string): void;
 }
@@ -50,9 +50,9 @@ export default function VoicePanel({ onDraft, onUseTranscript }: Props) {
         }
       },
       onSay: (text) => setReplies((r) => [...r.slice(-4), text]),
-      onDraft: (d) => {
+      onDraft: (d, extras) => {
         session.current?.stop();
-        onDraftRef.current(d);
+        onDraftRef.current(d, extras);
       },
       onLatency: setLatency,
       onMode: setMode,
