@@ -1,5 +1,5 @@
 /** Small accessible horizontal bar chart (inline SVG, no chart library). A data table is the text equivalent. */
-export default function BarChart({ title, data, color = "#0f6b4f" }: {
+export default function BarChart({ title, data, color = "#0b6e6a" }: {
   title: string; data: { label: string; value: number }[]; color?: string;
 }) {
   const max = Math.max(1, ...data.map((d) => d.value));

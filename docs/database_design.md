@@ -20,6 +20,7 @@ load and verify the official CSVs (`app.mock.csv_loader`) → write OPA data fil
 | 0005 | `alerts`, `feature_flags`, `department_inbox` |
 | 0006 | `grievances.parent_grievance_id` (linked tickets) + foreign key |
 | 0007 | `voice_recordings` |
+| 0008 | Two triggers that send `pg_notify('takrar_events')` (IDs only) for live screen updates |
 
 ## Reference tables (official dataset, loaded unchanged)
 

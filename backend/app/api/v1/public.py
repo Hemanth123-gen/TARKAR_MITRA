@@ -7,6 +7,7 @@ so nobody can be identified from a small number.
 from fastapi import APIRouter
 from sqlalchemy import func, select
 
+from app.core.talukas import CENTRES
 from app.database.models import Category, Grievance
 from app.dependencies import DbSession
 from app.services.feature_flags import require_feature
@@ -28,7 +29,8 @@ async def hotspots(db: DbSession):
     )).all()
     talukas: dict[str, dict] = {}
     for taluka, category, n in rows:
-        t = talukas.setdefault(taluka, {"taluka": taluka, "open": 0, "top": []})
+        t = talukas.setdefault(taluka, {"taluka": taluka, "open": 0, "top": [],
+                                         **dict(zip(("lat", "lng"), CENTRES.get(taluka, (None, None)), strict=True))})
         t["open"] += n
         if len(t["top"]) < 3:
             t["top"].append({"category": category, "open": n})
