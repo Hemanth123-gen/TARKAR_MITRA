@@ -30,6 +30,11 @@ export function setToken(kind: TokenKind, token: string | null, expiresInSeconds
   listeners.forEach((l) => l());
 }
 
+// The citizen's own number after the SMS login, to fill it in on the next complaint (memory only).
+let mobile: string | null = null;
+export const setCitizenMobile = (m: string | null) => { mobile = m; };
+export const citizenMobile = () => (getToken("citizen") ? mobile : null);
+
 export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

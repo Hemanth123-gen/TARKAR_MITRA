@@ -53,7 +53,7 @@ function Header({ me }: { me: Me | null }) {
     <header className="bg-brand-800 text-white">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2">
         <Link href={me ? "/dashboard" : "/"} className="flex min-h-11 items-center gap-2 no-underline">
-          <Logo size={34} />
+          <Logo size={34} light />
           <span className="leading-tight">
             <span className="block font-bold text-white">Takrar Mitra · तक्रार मित्र</span>
             <span className="block text-xs text-white">{!me ? "Staff" : themeOf(me) === "theme-admin" ? "District admin · जिल्हा प्रशासन" : "Officer workspace · अधिकारी कक्ष"}</span>
@@ -68,13 +68,13 @@ function Header({ me }: { me: Me | null }) {
           {me && (
             <button type="button" className="btn-secondary btn-sm whitespace-nowrap" onClick={async () => {
               await signOutStaff();
-              router.push("/login");
+              router.push("/officer");
             }}>
               Sign out
             </button>
           )}
-          {!me && !pathname.startsWith("/login") && (
-            <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="btn-primary btn-sm">Staff sign in</Link>
+          {!me && !pathname.startsWith("/login") && !pathname.startsWith("/officer") && (
+            <Link href={`/officer?next=${encodeURIComponent(pathname)}`} className="btn-primary btn-sm">Staff sign in</Link>
           )}
           {items.length > 0 && (
             <button type="button" className="btn-secondary btn-sm lg:hidden" aria-expanded={open}
@@ -125,7 +125,7 @@ export default function StaffShell({ children, roles, allowAnonymous = false }: 
   const me = s.status === "ready" ? s.me : null;
 
   useEffect(() => {
-    if (s.status === "anon" && !allowAnonymous) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    if (s.status === "anon" && !allowAnonymous) router.replace(`/officer?next=${encodeURIComponent(pathname)}`);
   }, [s.status, allowAnonymous, router, pathname]);
 
   let body: ReactNode;

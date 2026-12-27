@@ -25,6 +25,8 @@ export interface VoiceCallbacks {
   onPhase(phase: VoicePhase): void;
   onTranscript(text: string, final: boolean): void;
   onSay(text: string): void;
+  /** This reply starts to sound now; `seconds` is the length of the clip (the officer's lips follow it). */
+  onPlay?(text: string, seconds: number): void;
   onDraft(draft: Draft, extras: VoiceExtras): void;
   onLatency(ms: number): void;
   onMode(mode: VoiceMode): void;
@@ -63,11 +65,13 @@ export class VoiceSession {
   private audio: HTMLAudioElement | null = null;
   private blobUrl: string | null = null;
   /** Replies arrive back to back (e.g. a short "ack" clip, then the next question): play them in order. */
-  private queue: { url: string | null; b64: string | null }[] = [];
+  private queue: { url: string | null; b64: string | null; text: string }[] = [];
+  private muted = false;
   private loudFrames = 0;
   private phase: VoicePhase = "idle";
   private finished = false;
   private gotDraft = false;
+  private waiting = false; // the officer said "please wait": the draft comes next, not the citizen's turn
 
   constructor(private lang: Lang, private cb: VoiceCallbacks) {}
 
@@ -98,7 +102,7 @@ export class VoiceSession {
       await this.openSocket();
       if (this.finished) return; // e.g. the server said "text-only" right away; already reported
       await this.startCapture();
-      if (!this.finished) this.setPhase("listening");
+      if (!this.finished && !this.audio) this.setPhase("listening"); // the greeting may already be playing
     } catch {
       if (this.finished) return;
       this.cleanup();
@@ -194,8 +198,9 @@ export class VoiceSession {
         if (msg.final && this.phase === "listening") this.setPhase("thinking");
         break;
       case "say":
+        this.waiting = !!msg.audio_url?.includes("/please_wait.");
         this.cb.onSay(String(msg.text ?? ""));
-        this.play(msg.audio_url, msg.audio_b64);
+        this.play(msg.audio_url, msg.audio_b64, String(msg.text ?? ""));
         break;
       case "draft":
         this.gotDraft = true;
@@ -224,9 +229,15 @@ export class VoiceSession {
     return !!this.audio && !this.audio.paused && !this.audio.ended;
   }
 
-  private play(url: string | null, b64: string | null) {
+  /** Sound of the replies on or off; the text stays on the screen. */
+  setMuted(muted: boolean) {
+    this.muted = muted;
+    if (this.audio) this.audio.muted = muted;
+  }
+
+  private play(url: string | null, b64: string | null, text: string) {
     if (this.audio) {  // something is loading or playing: wait for it to end
-      this.queue.push({ url, b64 });
+      this.queue.push({ url, b64, text });
       return;
     }
     this.releaseAudio();
@@ -244,15 +255,22 @@ export class VoiceSession {
     } else if (url) {
       src = safeAudioUrl(url);
     }
-    if (!src) return;
+    if (!src) {
+      this.cb.onPlay?.(text, 0); // no clip: the text is still shown
+      return;
+    }
     const audio = new Audio(src);
+    audio.muted = this.muted;
     this.audio = audio;
+    audio.onplaying = () => {
+      if (this.audio === audio) this.cb.onPlay?.(text, Number.isFinite(audio.duration) ? audio.duration : text.length * 0.08);
+    };
     audio.onended = () => {
       if (this.audio !== audio) return;
       this.releaseAudio();
       const next = this.queue.shift();
-      if (next) this.play(next.url, next.b64);
-      else if (!this.finished) this.setPhase("listening");
+      if (next) this.play(next.url, next.b64, next.text);
+      else if (!this.finished) this.setPhase(this.waiting ? "thinking" : "listening");
     };
     audio.onerror = () => audio.onended?.call(audio, new Event("ended")); // a missing clip must not block the next reply
     this.setPhase("speaking");
@@ -260,9 +278,16 @@ export class VoiceSession {
       if (this.audio !== audio) return;
       this.releaseAudio();
       const next = this.queue.shift();
-      if (next) this.play(next.url, next.b64);
+      if (next) this.play(next.url, next.b64, next.text);
       else this.setPhase("listening");
     });
+  }
+
+  /** The conversation is over: close the microphone and the line, then read the draft aloud (after what is still playing). */
+  readBack(readback: NonNullable<VoiceExtras["readback"]>) {
+    this.closeLine();
+    this.waiting = false;
+    this.play(readback.fallback_url, readback.audio_b64, readback.text);
   }
 
   /** Stop everything we are saying now and drop queued replies (barge-in, hang-up). */
@@ -275,6 +300,7 @@ export class VoiceSession {
     if (this.audio) {
       this.audio.onended = null;
       this.audio.onerror = null;
+      this.audio.onplaying = null;
       this.audio.pause();
       this.audio.removeAttribute("src");
       this.audio.load();
@@ -319,6 +345,10 @@ export class VoiceSession {
 
   private cleanup() {
     this.stopPlayback();
+    this.closeLine();
+  }
+
+  private closeLine() {
     if (this.node) {
       this.node.port.onmessage = null;
       this.node.disconnect();

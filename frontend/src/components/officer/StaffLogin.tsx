@@ -9,7 +9,7 @@ import { staffLogin, staffLoginTotp, staffTotpConfirm, staffTotpSetup } from "@/
 
 /** Only allow same-site relative paths as the post-login destination (no open redirects). */
 function safeNext(next: string | null): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\") || next.startsWith("/login")) {
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\") || next.startsWith("/login") || next.startsWith("/officer")) {
     return "/dashboard";
   }
   return next;

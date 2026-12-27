@@ -1,12 +1,22 @@
 import CitizenShell from "@/components/citizen/CitizenShell";
-import HomeInfo from "@/components/home/HomeInfo";
-import HomeStory from "@/components/home/HomeStory";
+import CitizenLogin from "@/components/home/CitizenLogin";
+import FiveMoments from "@/components/home/FiveMoments";
+import GetApp from "@/components/home/GetApp";
+import ProblemHeap from "@/components/home/ProblemHeap";
+import ProblemRoute from "@/components/home/ProblemRoute";
+import StoryScreen from "@/components/home/StoryScreen";
+import Splash from "@/components/site/Splash";
 
 export default function HomePage() {
   return (
-    <CitizenShell wide>
-      <HomeStory />
-      <HomeInfo />
+    <CitizenShell>
+      <ProblemHeap />
+      <ProblemRoute />
+      <StoryScreen />
+      <FiveMoments />
+      <GetApp />
+      <CitizenLogin />
+      <Splash />
     </CitizenShell>
   );
 }

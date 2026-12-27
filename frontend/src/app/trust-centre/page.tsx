@@ -76,7 +76,7 @@ function TrustButton({ n, title, desc, roles, me, method = "GET", path, render }
       </div>
       {!allowed && (
         <p className="text-sm text-muted">
-          {me ? `Needs role: ${roles.join(" / ").replace(/_/g, " ").toLowerCase()}.` : <>Staff sign-in needed. <Link className="text-brand-700 underline" href="/login?next=/trust-centre">Sign in</Link></>}
+          {me ? `Needs role: ${roles.join(" / ").replace(/_/g, " ").toLowerCase()}.` : <>Staff sign-in needed. <Link className="text-brand-700 underline" href="/officer?next=/trust-centre">Sign in</Link></>}
         </p>
       )}
       <div aria-live="polite">
