@@ -1,7 +1,7 @@
 import { api, newIdempotencyKey } from "@/services/api";
 import type { Lang } from "@/lib/i18n";
 import type {
-  AlertRow, Category, Department, Draft, DraftConfirmIn, DuplicatesOut, GrievanceCreated, IncidentGroup,
+  AlertRow, Category, Department, Draft, DraftConfirmIn, DuplicatesOut, GrievanceCreated, Hotspots, IncidentGroup,
   PublicView, StaffView, StatusName, TimelineRow,
 } from "@/types/api";
 
@@ -83,6 +83,10 @@ export async function listAllGrievances(max = 500): Promise<StaffView[]> {
   const rest = await Promise.all(offsets.map((offset) => listGrievances({ limit: 100, offset })));
   const seen = new Set<string>();
   return [first, ...rest].flat().filter((g) => (seen.has(g.grievance_id) ? false : (seen.add(g.grievance_id), true)));
+}
+
+export function getHotspots() {
+  return api<Hotspots>("/insights/hotspots", { auth: "staff" });
 }
 
 export function getGrievance(gid: string) {

@@ -2,7 +2,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import ErrorBox from "@/components/shared/ErrorBox";
-import StaffShell from "@/components/shared/StaffShell";
+import SignInFrame, { type SignInAs } from "@/components/officer/SignInFrame";
 import { ensureStaff } from "@/lib/staff-store";
 import { errorDetail } from "@/services/api";
 import { staffLogin, staffLoginTotp, staffTotpConfirm, staffTotpSetup } from "@/services/auth.service";
@@ -18,6 +18,7 @@ function safeNext(next: string | null): string {
 export default function StaffLogin() {
   const router = useRouter();
   const params = useSearchParams();
+  const [as, setAs] = useState<SignInAs>(params.get("as") === "admin" ? "admin" : "officer");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -70,13 +71,12 @@ export default function StaffLogin() {
   }
 
   return (
-    <StaffShell allowAnonymous>
-      <div className="mx-auto max-w-md">
-        <form className="card space-y-4" noValidate onSubmit={(e) => {
+    <SignInFrame as={as} onChange={setAs}>
+        <form className="space-y-4" noValidate onSubmit={(e) => {
           e.preventDefault();
           void (step ? submitCode() : submitPassword());
         }}>
-          <h1 className="text-2xl font-bold text-brand-800">Staff sign in · कर्मचारी लॉगिन</h1>
+          <h2 className="text-xl font-bold">{as === "admin" ? "Admin sign in · प्रशासक लॉगिन" : "Officer sign in · अधिकारी लॉगिन"}</h2>
           {!step ? (
             <>
               <div>
@@ -124,8 +124,8 @@ export default function StaffLogin() {
             )}
           </div>
           <p className="text-sm text-muted">Access is logged. Citizens do not need to sign in to file a complaint.</p>
+          {as === "officer" && <p className="text-sm text-muted">Your department comes from your account.</p>}
         </form>
-      </div>
-    </StaffShell>
+    </SignInFrame>
   );
 }

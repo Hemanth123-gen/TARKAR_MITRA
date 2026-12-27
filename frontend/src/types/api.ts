@@ -236,6 +236,16 @@ export interface IncidentGroup {
   pending_suggestions: number;
 }
 
+/** GET /insights/hotspots: officers get their own department, supervisors and admins the whole district. */
+export interface Hotspots {
+  as_of: string;
+  position: string;
+  spots: {
+    taluka: string; lat: number; lng: number; open: number; late: number; near_deadline: number;
+    top_problems: { problem: string; open: number }[];
+  }[];
+}
+
 export interface FeatureFlag {
   key: string;
   enabled: boolean;

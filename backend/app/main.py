@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from app.agents.policy import opa_client
 from app.api.router import api_router
 from app.config import get_settings
+from app.core import live_events
 from app.database.connection import dispose_engine
 from app.graph import checkpoints
 from app.integrations import outbox
@@ -39,6 +40,7 @@ async def lifespan(_: FastAPI):
     stop = asyncio.Event()
     worker = asyncio.create_task(outbox.run_forever(stop))
     jobs = asyncio.create_task(job_runner.run_forever(stop))
+    live = asyncio.create_task(live_events.run_forever(stop))
     scheduler = build_scheduler()
     scheduler.start()
     await checkpoints.open_saver()
@@ -49,6 +51,7 @@ async def lifespan(_: FastAPI):
     stop.set()
     await worker
     await jobs
+    await live
     await opa_client.close()
     await dispose_engine()
 
