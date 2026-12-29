@@ -27,10 +27,10 @@ export const NAV: NavItem[] = [
   { href: "/duplicates", label: "Duplicates", mr: "दुहेरी", roles: CASE },
   { href: "/sla-alerts", label: "SLA alerts", mr: "SLA सूचना", roles: CASE },
   { href: "/disputes", label: "Disputes", mr: "आक्षेप", roles: CASE },
-  { href: "/admin/categories", label: "Categories", roles: ["SUPERVISOR", "ADMIN"] },
-  { href: "/admin/departments", label: "Departments", roles: ["SUPERVISOR", "ADMIN"] },
-  { href: "/admin/policies", label: "Policies", roles: ["SUPERVISOR", "ADMIN"] },
-  { href: "/admin/feature-flags", label: "Feature flags & demo", roles: ["SUPERVISOR", "ADMIN"] },
+  { href: "/admin/categories", label: "Categories", roles: ["ADMIN"] },
+  { href: "/admin/departments", label: "Departments", roles: ["ADMIN"] },
+  { href: "/admin/policies", label: "Policies", roles: ["ADMIN"] },
+  { href: "/admin/feature-flags", label: "Feature flags & demo", roles: ["ADMIN"] },
   { href: "/trust-centre", label: "Trust & Scale Centre", roles: ["OFFICER", "SENSITIVE_OFFICER", "SUPERVISOR", "ADMIN"] },
 ];
 
@@ -114,10 +114,12 @@ function Header({ me }: { me: Me | null }) {
 }
 
 /** Staff page frame + login guard + role check. The backend enforces access too (403/404 handled per page). */
-export default function StaffShell({ children, roles, allowAnonymous = false }: {
+export default function StaffShell({ children, roles, allowAnonymous = false, signIn }: {
   children: ReactNode | ((me: Me | null) => ReactNode);
   roles?: Role[];
   allowAnonymous?: boolean;
+  /** Shown instead of redirecting to /officer when signed out (the /admin page signs in on its own address). */
+  signIn?: ReactNode;
 }) {
   const s = useStaff();
   const router = useRouter();
@@ -125,8 +127,9 @@ export default function StaffShell({ children, roles, allowAnonymous = false }: 
   const me = s.status === "ready" ? s.me : null;
 
   useEffect(() => {
-    if (s.status === "anon" && !allowAnonymous) router.replace(`/officer?next=${encodeURIComponent(pathname)}`);
-  }, [s.status, allowAnonymous, router, pathname]);
+    if (s.status === "anon" && !allowAnonymous && !signIn) router.replace(`/officer?next=${encodeURIComponent(pathname)}`);
+  }, [s.status, allowAnonymous, router, pathname, signIn]);
+  if (s.status === "anon" && signIn) return <>{signIn}</>;
 
   let body: ReactNode;
   if (s.status === "unknown" || s.status === "loading") body = <Spinner label="Checking your session…" />;

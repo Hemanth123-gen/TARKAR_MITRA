@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from app.core import talukas
+from app.core import problem_words, talukas
 from app.core.talukas import TALUKAS
 
 MAX_NOT_HEARD = 2
@@ -92,7 +92,14 @@ def has_since(text: str) -> bool:
 
 
 def has_problem(text: str) -> bool:
+    """Long enough to be a complaint (4+ words)."""
     return len(_words(text)) >= 4
+
+
+def names_problem(text: str) -> bool:
+    """Says WHAT is wrong: a problem word (water, road, light, garbage...) and at least 2 words ("पाणी नाही").
+    "I have a problem, please help" is long but names nothing: the officer asks what exactly the problem is."""
+    return len(_words(text)) >= 2 and problem_words.names_a_problem(text)
 
 
 def is_greeting(text: str) -> bool:
@@ -126,7 +133,8 @@ def since_answer_ok(text: str) -> bool:
 class Dialogue:
     """A FIXED order, one question at a time; an unclear answer gets "please say it again" + the same question.
 
-    complaint (clear: 4+ words) -> AI starts writing the draft in parallel -> taluka (if not said) ->
+    complaint (clear = names what is wrong, e.g. water / road / light; "I have a problem" is asked "what exactly is
+    the problem?") -> AI starts writing the draft in parallel -> taluka (if not said) ->
     village / ward in it (if not said) -> name -> AI_CHECK: more about the problem if the AI found it unclear
     (the AI then runs again), since when if it is truly missing -> "please wait" -> the draft is read aloud."""
 
@@ -156,7 +164,10 @@ class Dialogue:
 
     @property
     def ai_ready(self) -> bool:
-        return has_problem(self.complaint)
+        """Start the AI draft: the problem is named, or (after asking) the citizen said enough for the AI to judge."""
+        if self.pending == "ask_problem":
+            return False  # waiting for "what exactly is the problem?"
+        return names_problem(self.complaint) or has_problem(self.complaint)
 
     def next_prompt(self, transcript: str | None) -> str:
         """Prompt key to play after this turn (prompts.PROMPTS), "again:<key>", or AI_CHECK."""
@@ -198,13 +209,15 @@ class Dialogue:
             return AI_CHECK
         else:  # the complaint, or "tell me more about the problem"
             self.turns.append(answer)
-            if not has_problem(self.complaint):
+            if not names_problem(self.complaint):
                 if "ask_problem" not in self.asked:
                     self.asked.add("ask_problem")
                     self.pending = "ask_problem"
                     return "ask_problem"
-                if again := self._again("ask_problem"):
+                if not has_problem(self.complaint) and (again := self._again("ask_problem")):
                     return again
+                # asked once and the citizen said more, still no problem word: the AI judges it (after_ai asks
+                # again if it is unsure, and the citizen must pick the category on screen if it stays vague)
         return self._next_question()
 
     def _next_question(self) -> str:
@@ -243,7 +256,8 @@ class Dialogue:
         found unclear or missing, then finish."""
         draft = draft or {}
         # the AI could not pick a category, or is unsure (its own "problem missing" flag is not reliable enough)
-        unclear = draft.get("needs_category_choice") or float(draft.get("confidence", 1.0)) < UNSURE_BELOW
+        unclear = (draft.get("needs_detail") or draft.get("needs_category_choice")
+                   or float(draft.get("confidence", 1.0)) < UNSURE_BELOW)
         if unclear and "ask_more" not in self.asked:
             self.asked.add("ask_more")
             self.pending = "ask_more"

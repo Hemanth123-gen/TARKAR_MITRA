@@ -194,6 +194,22 @@
   .lf .msg { font-size: 15px; margin: 10px 0 14px; color: var(--mut); }
   .lf .msg.bad { color: #a8233c; font-weight: 600; }
   .lf .bt { width: 100%; }
+  /* sign up / log in: tabs, boxed fields two per row (fits the card like the old login) */
+  .lf .ctabs { display: flex; gap: 6px; background: var(--lav); padding: 4px; border-radius: 12px; margin-bottom: 14px; }
+  .lf .ctabs button { flex: 1; min-height: 40px; border: 0; border-radius: 9px; background: none; font: inherit; font-weight: 600; color: var(--sub); cursor: pointer; }
+  .lf .ctabs button[aria-selected="true"] { background: #fff; color: var(--p); box-shadow: 0 1px 4px rgba(60,35,110,.18); }
+  .lf h3 { margin: 0; }
+  .lf>p { margin: 4px 0 6px; }
+  .lf .lgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  .lf .lgrid .full { grid-column: 1 / -1; }
+  .lf .lgrid label { margin: 10px 0 5px; font-size: 15px; }
+  .lf .lgrid input { min-height: 44px; font-size: 17px; }
+  .lf input.box { border: 1.5px solid #b9a9cf; border-radius: 10px; padding: 0 12px; }
+  .lf input.box:focus { border-color: var(--p); }
+  .lf input::placeholder { color: #8f86a3; font-size: 14px; }
+  .lf input[aria-invalid="true"], .lf .tel:has(input[aria-invalid="true"]) { border-color: #a8233c; }
+  .lf .msg { margin: 8px 0 10px; min-height: 1.2em; }
+  .lf p.first { justify-content: center; text-align: center; color: var(--sub); font-weight: 500; font-size: 15px; }
   /* get the Android app */
   .getapp { padding: 96px 0; background: #fff; }
   .getapp .w { display: grid; grid-template-columns: 1.3fr 1fr; gap: 56px; align-items: center; }
@@ -453,6 +469,7 @@
     .lc { grid-template-columns: 1fr; }
     .pic { height: 210px; min-height: 0; }
     .lf { padding: 20px; }
+    .lf .lgrid { grid-template-columns: 1fr; }
     .letter { padding: 18px; }
     .two { grid-template-columns: 1fr; }
     .say { padding: 22px; }

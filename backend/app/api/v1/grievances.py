@@ -1,5 +1,6 @@
 """Create, read and update grievances. Every change goes through the Government Core."""
 import asyncio
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -8,8 +9,8 @@ from app.config import get_settings
 from app.core import idempotency
 from app.core import state_machine as sm
 from app.core.unit_of_work import UnitOfWork
-from app.database.models import Category, Department, Grievance
-from app.dependencies import CitizenClaims, Credentials, DbSession, current_staff, require_roles
+from app.database.models import Category, Citizen, Department, Grievance
+from app.dependencies import CitizenClaims, Credentials, DbSession, current_citizen, current_staff, require_roles
 from app.observability import tracing
 from app.schemas.grievance import (
     DraftConfirm,
@@ -27,6 +28,14 @@ from app.services import grievance_service as svc
 router = APIRouter(prefix="/grievances", tags=["grievances"])
 STAFF = require_roles("OFFICER", "SENSITIVE_OFFICER", "SUPERVISOR", "ADMIN")
 WALK_IN_ROLES = ("OFFICER", "SENSITIVE_OFFICER", "SUPERVISOR")
+
+
+async def _account(db, claims: dict) -> tuple[Citizen, str]:
+    """The signed-in citizen and their account mobile number (a complaint always uses the account's number)."""
+    citizen = await db.get(Citizen, uuid.UUID(claims["sub"]))
+    if citizen is None or not citizen.password_hash:
+        raise HTTPException(status_code=401, detail="Please create an account or log in to file a complaint.")
+    return citizen, encryption.decrypt(citizen.mobile_enc)
 
 
 async def _department_name(db, department_id: str | None) -> str | None:
@@ -50,8 +59,10 @@ def _created(result: svc.SubmitResult, status: str, parts: list[LinkedPart] | No
 
 
 @router.post("/draft", response_model=DraftOut)
-async def create_draft(body: DraftIn, request: Request, db: DbSession):
-    """Step 1 for citizens: the Intake agent turns their words into a draft. Nothing is saved as a ticket yet."""
+async def create_draft(body: DraftIn, request: Request, db: DbSession, citizen: CitizenClaims):
+    """Step 1 for citizens (account required): the Intake agent turns their words into a draft. Nothing is saved
+    as a ticket yet."""
+    await _account(db, citizen)
     await rate_limit.enforce(db, f"draft:ip:{rate_limit.client_ip(request)}", get_settings().submit_limit_per_ip, 600)
     await db.rollback()
     view = await confirmation.start_draft(body.text, body.language, body.channel)
@@ -68,7 +79,8 @@ async def draft_out(db, view: confirmation.DraftView) -> DraftOut:
         taluka=d.get("taluka"), locality=d.get("locality"), problem_since=d.get("problem_since"),
         missing=d.get("missing", []), urgency=d["urgency"], sentiment=d["sentiment"],
         danger_words=d.get("danger_words", []), confidence=view.confidence, ai_available=not view.fallback,
-        needs_category_choice=view.fallback, similar_cases_found=len(view.similar_cases),
+        needs_category_choice=view.needs_category_choice, needs_detail=view.needs_detail,
+        similar_cases_found=len(view.similar_cases),
         other_issues=[await _other_issue_out(db, o) for o in d.get("other_issues") or []],
     )
 
@@ -81,20 +93,18 @@ async def _other_issue_out(db, issue: dict) -> OtherIssueOut:
 
 
 @router.post("/draft/{draft_id}/confirm", response_model=GrievanceCreated, status_code=201)
-async def confirm_draft(draft_id: str, body: DraftConfirm, request: Request, db: DbSession):
-    """Step 2: the citizen confirms (or corrects) the draft. Then all agents run and OPA decides."""
+async def confirm_draft(draft_id: str, body: DraftConfirm, request: Request, db: DbSession, claims: CitizenClaims):
+    """Step 2: the signed-in citizen confirms (or corrects) the draft. Then all agents run and OPA decides.
+    The complaint uses the account's own mobile number."""
     if not (len(draft_id) == 32 and draft_id.isalnum()):
         raise HTTPException(status_code=404, detail="Draft not found")
     s = get_settings()
+    account, mobile = await _account(db, claims)
     await rate_limit.enforce(db, f"submit:ip:{rate_limit.client_ip(request)}", s.submit_limit_per_ip, 600)
-    try:
-        lookup = encryption.lookup_hash(encryption.normalize_mobile(body.mobile))
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="Enter a valid 10-digit mobile number") from exc
-    await rate_limit.enforce(db, f"submit:mobile:{lookup}", s.submit_limit_per_mobile, 3600)
+    await rate_limit.enforce(db, f"submit:mobile:{account.mobile_lookup}", s.submit_limit_per_mobile, 3600)
     await db.rollback()
     edits = body.model_dump(include={"category_id", "taluka", "locality"}, exclude_none=True)
-    citizen = body.model_dump(include={"name", "mobile", "email"})
+    citizen = {**body.model_dump(include={"name", "email"}), "mobile": mobile}
     try:
         result, status, parts = await confirmation.confirm_draft(db, draft_id, edits=edits, citizen=citizen,
                                                                  keep_other_issues=body.keep_other_issues)
@@ -116,7 +126,7 @@ async def create_grievance(
     body: GrievanceCreate, request: Request, db: DbSession, creds: Credentials,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ):
-    """Citizen submits a CONFIRMED complaint. No login needed (rate-limited).
+    """A signed-in citizen submits a CONFIRMED complaint (account required; the account's mobile is used).
 
     WALK_IN (no name/mobile needed, PIN receipt) is entered by staff at the office counter, so it needs a staff login.
     """
@@ -124,6 +134,8 @@ async def create_grievance(
         staff = await current_staff(creds)
         if staff.get("role") not in WALK_IN_ROLES:
             raise HTTPException(status_code=403, detail="Walk-in complaints are entered by office staff")
+    else:
+        _, body.mobile = await _account(db, await current_citizen(creds))
     key = idempotency.validate_key(idempotency_key)
     s = get_settings()
     await rate_limit.enforce(db, f"submit:ip:{rate_limit.client_ip(request)}", s.submit_limit_per_ip, 600)

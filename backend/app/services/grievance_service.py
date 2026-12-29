@@ -79,10 +79,14 @@ def _secret_payload(values: dict) -> str:
 
 
 def queue_citizen_message(uow: UnitOfWork, *, citizen_id: uuid.UUID | None, grievance_id: str, template: str,
-                          language: str, values: dict, key: str, includes_details: bool = False) -> None:
+                          language: str, values: dict, key: str, includes_details: bool = False,
+                          email: str | None = None) -> None:
+    """E-mail to the citizen (their saved address), or to `email` when there is no citizen record (walk-in
+    without a mobile number). The address travels encrypted."""
     uow.outbox("notify.citizen", grievance_id, {
         "citizen_id": str(citizen_id) if citizen_id else None, "template": template, "language": language,
         "values_enc": _secret_payload(values), "includes_details": includes_details,
+        "email_enc": encryption.encrypt(email.strip().lower()) if email and not citizen_id else None,
     }, idempotency_key=key)
 
 
@@ -104,8 +108,8 @@ async def _find_or_create_citizen(db: AsyncSession, name: str, mobile: str, lang
     else:
         citizen.name_enc = encryption.encrypt(name.strip())
         citizen.preferred_language = language
-    if email and not citizen.email_verified:
-        citizen.email_enc = encryption.encrypt(email.strip().lower())  # used only after code check
+    if email:
+        citizen.email_enc = encryption.encrypt(email.strip().lower())  # the latest address the citizen typed
     return citizen
 
 
@@ -162,6 +166,10 @@ async def create_ticket(db: AsyncSession, data: SubmitInput, trace_id: str | Non
             queue_citizen_message(uow, citizen_id=citizen.id, grievance_id=gid, template="receipt",
                                   language=data.language, values={"gid": gid, "link": tracking_links.link_for(token)},
                                   key=f"{gid}:receipt")
+        elif data.email and pin:  # walk-in without a mobile: receipt + PIN by e-mail
+            queue_citizen_message(uow, citizen_id=None, grievance_id=gid, template="walkin_pin",
+                                  language=data.language, values={"gid": gid, "pin": pin}, key=f"{gid}:receipt",
+                                  email=data.email)
 
     return SubmitResult(g, tracking_links.link_for(token) if token else None, pin, [])
 

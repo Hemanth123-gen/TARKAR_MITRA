@@ -39,22 +39,37 @@ def mentioned(text: str) -> set[str]:
 
 
 def correct(model_taluka: str | None, text: str) -> str | None:
-    """Keep the model's taluka if the citizen named it (or named none). If the model's taluka is NOT in the text
-    but exactly one taluka is, use that one. "Nanded" is ignored when another taluka is also named (it is often
-    the district: "Kinwat, Nanded district")."""
+    """The taluka is what the CITIZEN said, never a guess: keep the model's taluka only if the citizen named it.
+    Named none -> None (the model must not invent one, e.g. "Nanded" because the service is in Nanded district).
+    The model's taluka is not in the text but exactly one taluka is -> that one. "Nanded" is ignored when another
+    taluka is also named (it is often the district: "Kinwat, Nanded district"), even if the model chose it."""
     found = mentioned(text)
-    if model_taluka in found or not found:
-        return model_taluka
     if len(found) > 1:
         found.discard("Nanded")
-    return next(iter(found)) if len(found) == 1 else model_taluka
+    if model_taluka in found:
+        return model_taluka
+    # one named -> that one; none named, or several and the model picked none of them -> None (no guessing)
+    return next(iter(found)) if len(found) == 1 else None
 
 
 def fix_summary(summary: str, wrong: str | None, right: str | None) -> str:
-    """Replace a wrongly named taluka in an AI summary with the one the citizen named."""
-    if not summary or not wrong or not right or wrong == right:
+    """Replace a wrongly named taluka in an AI summary with the one the citizen named. right=None (the citizen
+    named no taluka): remove the invented place ("... in Nanded taluka." -> "...")."""
+    if not summary or not wrong or wrong == right or wrong not in _LATIN_WORD:
         return summary
-    return _LATIN_WORD[wrong].sub(right, summary) if wrong in _LATIN_WORD else summary
+    if right:
+        return _LATIN_WORD[wrong].sub(right, summary)
+    drop = re.compile(r"\s*,?\s*(?:\b(?:in|at|of|from|near)\s+)?(?:the\s+)?\b" + re.escape(wrong)
+                      + r"\b(?:\s+(?:taluka|tehsil|district|city|town|area))?", re.IGNORECASE)
+    return re.sub(r"\s+([.,;])", r"\1", drop.sub("", summary)).strip()
+
+
+def invented_place(locality: str | None, text: str) -> bool:
+    """The model put a taluka name the citizen never said into the village field (e.g. "Nanded")."""
+    if not locality:
+        return False
+    named = mentioned(locality)
+    return bool(named) and not named & mentioned(text)
 
 
 def prompt_list(names: list[str]) -> str:

@@ -47,6 +47,8 @@ export interface Draft {
   confidence: number;
   ai_available: boolean;
   needs_category_choice: boolean;
+  /** The text does not say WHAT is wrong ("I have a problem"): ask what exactly the problem is before the letter. */
+  needs_detail?: boolean;
   similar_cases_found: number;
   other_issues: OtherIssue[];
 }
@@ -63,7 +65,7 @@ export interface DraftConfirmIn {
   locality?: string;
   name: string;
   mobile: string;
-  email?: string;
+  email: string;
   consent: true;
   keep_other_issues?: string[];
 }
@@ -142,8 +144,6 @@ export interface TokenOut {
 export interface CitizenLoginOut {
   access_token: string | null;
   expires_in: number;
-  needs_signup: boolean;
-  signup_token: string | null;
   needs_details: boolean;
 }
 
@@ -151,12 +151,15 @@ export type Gender = "female" | "male" | "other" | "prefer_not";
 
 export interface CitizenDetails {
   name: string;
-  age: number;
+  age: number | null;
   gender: Gender | null;
   language: "mr" | "hi" | "en";
+  email?: string | null;
 }
 
 export interface CitizenMe {
+  username: string | null;
+  email: string | null;
   name: string;
   mobile: string; // masked
   age: number | null;
@@ -168,8 +171,11 @@ export interface CitizenMe {
 }
 
 export interface LoginStep {
-  next_step: "totp" | "enroll";
+  /** "done" = the 2-step code is switched off: signed in, tokens included. */
+  next_step: "totp" | "enroll" | "done";
   step_token: string;
+  access_token?: string | null;
+  expires_in?: number;
 }
 
 export interface Me {

@@ -63,6 +63,8 @@ async def run(db: AsyncSession, *, draft_id: str, text: str, language: str,
         draft.summary_en = taluka_names.fix_summary(draft.summary_en, wrong, right)
         for o in draft.other_issues:
             o.summary_en = taluka_names.fix_summary(o.summary_en, wrong, right)
+    if taluka_names.invented_place(draft.locality, text):
+        draft.locality = None
     blocked = sorted(set(blocked) | set(extra_blocked))
     parts = f", other departments {[o.category_id for o in draft.other_issues]}" if draft.other_issues else ""
     summary = (f"Draft ready: category {draft.category_id}, severity {draft.severity}, urgency {draft.urgency}, "

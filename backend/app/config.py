@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     otp_max_attempts: int = 5
     login_max_failures: int = 5
     lockout_minutes: int = 15
+    # Staff 2-step code (authenticator app). Off by the team's choice for the demo: a correct password signs in
+    # (lockout, rate limits and the 7-day session limit still apply). Set STAFF_2FA_REQUIRED=true to turn it on.
+    staff_2fa_required: bool = False
     tracking_link_days_after_close: int = 30
 
     # ---- spam limits (shared Wi-Fi / CSC centres share one IP, so the IP limit is generous;
@@ -70,8 +73,12 @@ class Settings(BaseSettings):
     # ---- outside services ----
     public_base_url: str = "https://localhost"
     n8n_webhook_url: str = ""  # e.g. http://n8n:5678/webhook/takrar-events ; empty = webhook events wait
-    smtp_host: str = "localhost"  # Mailpit in demo; government SMS/email gateway in real use
+    # Citizen e-mails. Real: smtp.gmail.com / 587 / the Takrar Gmail address / its app password (in .env only).
+    # No username = the local Mailpit test inbox (tests only).
+    smtp_host: str = "localhost"
     smtp_port: int = 1025
+    smtp_username: str = ""
+    smtp_password: str = ""
     mail_from: str = "no-reply@takrar-mitra.local"
     cors_origins: str = "https://localhost"
 

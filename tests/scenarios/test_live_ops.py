@@ -20,7 +20,7 @@ def mobile() -> str:
 def new_ticket(category: str, text: str, taluka: str = "Degloor") -> str:
     r = client.post("/grievances", json={"name": "Ops Test", "mobile": mobile(), "complaint_text": text,
                                          "category_id": category, "taluka": taluka, "confidence": 0.95,
-                                         "consent": True})
+                                         "consent": True, "email": "citizen.test@example.com"})
     assert r.status_code in (200, 201), r.text
     wait_processed(r.json()["grievance_id"])
     return r.json()["grievance_id"]
@@ -146,36 +146,3 @@ def test_routed_ticket_reaches_department_inbox_via_n8n():
 def test_unsigned_work_order_rejected():
     r = client.post("/webhooks/D001", content=b'{"event_id":"x","event_type":"grievance.routed"}')
     assert r.status_code == 401
-
-
-def test_optional_email_is_checked_with_a_code_and_behind_flag():
-    import re
-
-    from tests.scenarios.test_live_core import latest_body, new_complaint
-
-    admin = h(login("admin"))
-    c = new_complaint()
-    client.post("/auth/citizen/otp/request", json={"mobile": c["mobile"]})
-    code = re.search(r"\b(\d{6})\b", latest_body(c["mobile"][-4:] + "@sms.mock", "otp")).group(1)
-    token = client.post("/auth/citizen/otp/verify", json={"mobile": c["mobile"], "code": code}).json()["access_token"]
-    email = f"citizen-{uuid.uuid4().hex[:8]}@example.org"
-    assert client.post("/auth/citizen/email", json={"email": email}, headers=h(token)).status_code == 404  # flag OFF
-    try:
-        assert client.put("/features/citizen_email_verification", json={"enabled": True},
-                          headers=admin).status_code == 200
-        time.sleep(0.5)
-        assert client.post("/auth/citizen/email", json={"email": email}, headers=h(token)).status_code == 202
-        mail_code = re.search(r"\b(\d{6})\b", latest_body(email, "e-mail")).group(1)
-        wrong = f"{(int(mail_code) + 1) % 1_000_000:06d}"
-        assert client.post("/auth/citizen/email/verify", json={"code": wrong}, headers=h(token)).status_code == 422
-        r = client.post("/auth/citizen/email/verify", json={"code": mail_code}, headers=h(token))
-        assert r.status_code == 200 and r.json()["verified"] is True
-        # the mobile login code flow is unaffected by e-mail codes (separate purpose)
-        client.post("/auth/citizen/otp/request", json={"mobile": c["mobile"]})
-        code2, end = code, time.time() + 15
-        while code2 == code and time.time() < end:  # wait for the NEW code to arrive in the mock inbox
-            time.sleep(0.5)
-            code2 = re.search(r"\b(\d{6})\b", latest_body(c["mobile"][-4:] + "@sms.mock", "otp")).group(1)
-        assert client.post("/auth/citizen/otp/verify", json={"mobile": c["mobile"], "code": code2}).status_code == 200
-    finally:
-        client.put("/features/citizen_email_verification", json={"enabled": False}, headers=admin)

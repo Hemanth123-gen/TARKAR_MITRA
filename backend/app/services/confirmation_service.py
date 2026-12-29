@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.memory import embeddings
-from app.core import job_queue
+from app.core import job_queue, problem_words
 from app.core.unit_of_work import UnitOfWork
 from app.database.models import Category, Grievance, IdempotencyKey, VoiceRecording
 from app.graph.workflow import get_workflow
@@ -43,6 +43,15 @@ class DraftView:
     fallback: bool
     similar_cases: list[dict]
     model: str | None
+    text: str = ""
+
+    @property
+    def needs_detail(self) -> bool:
+        return problem_words.needs_detail(self.text, self.draft.get("llm_confidence"), self.fallback)
+
+    @property
+    def needs_category_choice(self) -> bool:
+        return problem_words.needs_category_choice(self.text, self.draft.get("llm_confidence"), self.fallback)
 
 
 def _config(thread_id: str) -> dict:
@@ -56,7 +65,7 @@ async def start_draft(text: str, language: str, channel: str) -> DraftView:
                               "language": language, "channel": channel, "results": {}}, _config(draft_id))
     lf.flush()
     return DraftView(draft_id, state["draft"], state["confidence"], state["draft_fallback"],
-                     state["preview"]["similar_cases"], state.get("intake_model"))
+                     state["preview"]["similar_cases"], state.get("intake_model"), text)
 
 
 async def add_spoken_details(draft_id: str, text: str, fields: dict) -> None:
@@ -87,7 +96,8 @@ async def confirm_draft(db: AsyncSession, draft_id: str, *, edits: dict, citizen
         raise DraftError(404, "Draft not found, expired or already confirmed")
     values = snapshot.values
     draft = dict(values["draft"])
-    if values.get("draft_fallback") and not edits.get("category_id"):
+    if not edits.get("category_id") and problem_words.needs_category_choice(
+            values["text"], draft.get("llm_confidence"), bool(values.get("draft_fallback"))):
         raise DraftError(422, "Please choose the complaint category (the AI could not suggest one reliably)")
     offered = {o["category_id"]: o for o in draft.get("other_issues") or []}
     keep = list(offered) if keep_other_issues is None else list(dict.fromkeys(keep_other_issues))
