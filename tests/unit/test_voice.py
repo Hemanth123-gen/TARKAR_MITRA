@@ -183,7 +183,7 @@ def test_since_when_is_asked_only_if_the_ai_says_it_is_missing():
     assert d.after_ai({"missing": [], "problem_since": None}) == "ask_since"   # truly missing, even if the AI forgot
     assert d.next_prompt("for five days") == AI
     assert d.after_ai({"missing": ["since_when"], "problem_since": None}) == "please_wait"
-    assert d.spoken_details() == {"taluka": "Loha", "locality": "Kapshi Village", "problem_since": "for five days"}
+    assert d.spoken_details() == {"taluka": "Loha", "locality": "Kapshi", "problem_since": "5 days"}  # values only
 
 
 def test_since_when_is_not_asked_when_already_said():
@@ -198,7 +198,7 @@ def test_spoken_details_taluka_by_code_village_as_said():
     d.next_prompt("रस्त्यावर मोठा खड्डा पडला आहे सगळे पडत आहेत")
     assert d.next_prompt("किनवट तालुका") == "ask_village"   # first the taluka, then the village
     assert d.next_prompt("बोधडी गाव") == "ask_name"
-    assert d.spoken_details() == {"taluka": "Kinwat", "locality": "बोधडी गाव", "problem_since": None}
+    assert d.spoken_details() == {"taluka": "Kinwat", "locality": "बोधडी", "problem_since": None}  # value only
 
 
 def test_village_answer_without_the_word_village_is_used_as_said():
@@ -396,4 +396,4 @@ def test_spoken_place_answers_lose_trailing_punctuation():
     d = dialogue_manager.Dialogue("en")
     d.next_prompt("No water in our ward for four days. Ardhapur, Taluka.")
     d.next_prompt("Kapshi village.")
-    assert d.spoken_details()["locality"] == "Kapshi Village"
+    assert d.spoken_details()["locality"] == "Kapshi"  # value only

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.intake import gloss, guardrails, prompts, service
 from app.agents.intake.schemas import MAX_OTHER_ISSUES, IntakeDraft, OtherIssue, scan_danger_words
 from app.agents.result import AgentResult
+from app.core import fields
 from app.core import talukas as taluka_names
 from app.services import inference_gateway
 from app.services.identity_masking import mask_text
@@ -31,7 +32,7 @@ async def run(db: AsyncSession, *, draft_id: str, text: str, language: str,
         if raw.get("taluka") == "UNKNOWN":
             raw["taluka"] = None
         raw["locality"] = raw.get("locality") or None
-        raw["problem_since"] = raw.get("problem_since") or None
+        raw["problem_since"] = fields.clean_since(raw.get("problem_since"))  # "3 days", never a whole sentence
         extra = raw.pop("other_issues", None) or []
         draft = IntakeDraft(**raw)
         draft.other_issues = _valid_other_issues(extra)

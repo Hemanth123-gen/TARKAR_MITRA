@@ -127,6 +127,28 @@ def test_two_problems_for_two_departments():
     assert found & WATER and found & LIGHT, d
 
 
+def test_harassment_said_in_passing_is_its_own_confidential_ticket():
+    """29 Dec: garbage + streetlight + "girls are harassed" in one complaint. Harassment is the main (confidential)
+    ticket; the garbage and light tickets carry only their own summary, never the citizen's words about harassment."""
+    import time
+
+    from tests.scenarios.test_live_core import psql
+    d = draft("A pile of garbage is in front of my house and the streetlights in our street are not working at night, "
+              "and in the evening girls are harassed by some boys in our street. Nanded, Vazirabad.", "en")
+    assert d["category_id"] == "C017", d
+    others = {o["category_id"] for o in d["other_issues"]}
+    assert others & WASTE and others & LIGHT, d
+    r = confirm(d)
+    assert r.status_code == 201, r.text
+    gid = r.json()["grievance_id"]
+    time.sleep(3)
+    rows = psql(f"SELECT category_id || '|' || complaint_text || '|' || danger_words::text FROM grievances "
+                f"WHERE parent_grievance_id = '{gid}'").splitlines()
+    assert len(rows) == 2, rows
+    for row in rows:
+        assert "harass" not in row.lower() and "girls" not in row.lower(), row
+
+
 # ---------------------------------------------------------------- 5. the confirm guard
 def test_a_vague_draft_cannot_be_filed_without_choosing_the_category():
     d = draft("I have a problem please help me", "en")

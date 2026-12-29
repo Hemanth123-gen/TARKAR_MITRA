@@ -41,6 +41,8 @@ LANGS = ("mr", "hi", "en")
 MAX_FRAME_BYTES = 64 * 1024
 MAX_SESSION_SECONDS = 420  # 7 min: room for a few "please say it again" repeats
 MAX_TURNS = 20  # all turns, repeats included (abuse guard)
+MIN_TURN_SECONDS = 0.5    # shorter sounds are clicks, coughs or noise, not an answer
+ECHO_TAIL_S = 0.4         # after the officer stops, the room echo dies away
 ALMOST_READY_S = 4.0  # "please wait" lasts ~4 s; still writing after that -> "almost ready"
 AI_CHECK_WAIT_S = 2.0  # after the name: AI not done within 2 s -> say "please wait" instead of silence
 
@@ -77,6 +79,13 @@ class Session:
         self.draft_task: asyncio.Task | None = None  # the AI draft, written WHILE the place/name questions run
         self.first_draft: dict | None = None         # what the AI said the first time (missing / unclear)
         self.said_wait = False                        # "please wait" already played
+        # Echo guard: while the officer's voice plays in the browser, the microphone also hears it. Sound in that
+        # time counts only if the browser saw the citizen really talk over it ("barge_in": clearly louder than
+        # the echo for 0.3 s). Measured 29 Dec: echo + room noise became turns like "Thank you" and cut the
+        # officer off mid-sentence.
+        self.playing = False
+        self.barged = False
+        self.quiet_until = 0.0                       # a short echo tail after the officer stops
         self.consumer = asyncio.create_task(self._consume())
 
     async def _consume(self) -> None:
@@ -90,6 +99,22 @@ class Session:
                 await self.send({"type": "error", "message": "Sorry, please try again or type."})
             finally:
                 self.turns.task_done()
+
+    def set_playing(self, on: bool) -> None:
+        self.playing = on
+        if on:
+            self.barged = False
+        else:
+            self.quiet_until = time.monotonic() + ECHO_TAIL_S
+            if not self.barged:
+                self.detector.reset()  # whatever it was hearing was the officer's voice
+
+    def accept(self, turn) -> bool:
+        """A finished turn is the citizen's: not while the officer was talking (unless they barged in)."""
+        if self.barged:
+            self.barged = False
+            return True
+        return not self.playing and time.monotonic() >= self.quiet_until
 
     async def send(self, msg: dict) -> None:
         async with self._send_lock:
@@ -299,21 +324,30 @@ async def serve(ws: WebSocket, lang: str) -> None:
                     continue
                 was = s.detector.speaking
                 events, turn = await asyncio.to_thread(s.detector.feed, data)
+                if turn is not None and not s.accept(turn):
+                    turn = None  # the officer's own voice (echo) or a tiny noise: not a citizen turn
                 if turn is not None:
                     s.attach_early(turn)
                 s.sync_early()
-                if s.detector.speaking != was or events:
+                if (s.detector.speaking != was or events) and not s.playing:
                     await s.send({"type": "vad", "speaking": s.detector.speaking})
             elif msg.get("text"):
-                kind = (json.loads(msg["text"]) or {}).get("type")
+                body = json.loads(msg["text"]) or {}
+                kind = body.get("type")
                 if kind == "stop":
                     break
+                if kind == "playing":
+                    s.set_playing(bool(body.get("on")))
+                    continue
+                if kind == "barge_in":  # the citizen really talked over the officer: this speech counts
+                    s.playing, s.barged = False, True
+                    continue
                 if kind == "end":
                     turn = s.detector.force_end()
                     if turn is not None:
                         s.attach_early(turn)
                     s.sync_early()
-            if turn is not None and turn.seconds >= 0.3 and not s.dialogue.finished:
+            if turn is not None and turn.seconds >= MIN_TURN_SECONDS and not s.dialogue.finished:
                 if s.turn_no + s.turns.qsize() >= MAX_TURNS:
                     break
                 s.turns.put_nowait(turn)

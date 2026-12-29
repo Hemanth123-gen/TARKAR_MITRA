@@ -2,7 +2,8 @@
 
 Measured on the 15 English test clips (tests/voice, 27 Dec): GPU float16 = SAME words as CPU int8 (WER real 0.061,
 synthetic 0.046) but ~160 ms instead of ~1.7 s. beam_size 5 was tried and was worse (0.071), so greedy stays.
-A short hint with Nanded taluka names and civic words fixes local names ("Hadgaon", "pothole").
+No text hint: on short/noisy audio Whisper repeated the hint as the transcript (29 Dec); taluka names
+are matched by code afterwards (core/talukas.py).
 
 STT_EN_DEVICE=auto (default: GPU, falls back to the CPU by itself) | cuda | cpu.  STT_EN_MODEL=small (default) | base.
 On Windows the GPU needs NVIDIA's cuBLAS 12 DLLs: STT_CUDA_DLL_DIR, else the copy that ships with Ollama (already
@@ -20,10 +21,6 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
-HINT = ("Nanded district complaint. Talukas: Ardhapur, Bhokar, Biloli, Deglur, Dharmabad, Hadgaon, Himayatnagar, "
-        "Kandhar, Kinwat, Loha, Mahur, Mudkhed, Mukhed, Naigaon, Umri. Pothole, streetlight, garbage, drainage, "
-        "water supply, gram panchayat, ward, bus stand.")
-
 
 def cuda_dll_dir() -> Path | None:
     """Folder with cublas64_12.dll (Windows only; on Linux the system libraries are used)."""
@@ -40,6 +37,29 @@ def _use_dll_dir(d: Path) -> None:
     if str(d) not in os.environ.get("PATH", ""):
         os.environ["PATH"] = f"{d}{os.pathsep}{os.environ.get('PATH', '')}"  # CTranslate2 loads cuBLAS by name
         os.add_dll_directory(str(d))
+
+
+# Phrases Whisper writes on silence or noise (well-known hallucinations); a turn that is only this is "not heard".
+PHANTOM = {"thank you", "thank you very much", "thanks", "thanks for watching", "thank you for watching", "you",
+           "bye", "subscribe", "please subscribe", "so", "the end"}
+
+
+# Local names and civic words as hotwords (not a prompt): "pothole", "Hadgaon" come out right (29 Dec test clips).
+HOTWORDS = ("Nanded Hadgaon Kinwat Loha Mukhed Deglur Biloli Ardhapur Bhokar Kandhar Mahur Mudkhed Naigaon Umri "
+            "Dharmabad Himayatnagar pothole streetlight garbage drainage harassed harassment girls women "
+            "eve-teasing stalking unsafe")
+
+
+def _is_noise(seg) -> bool:
+    """Measured 29 Dec: real speech no_speech <= 0.02 and avg_logprob > -0.25; room noise / echo turns
+    no_speech >= 0.45 and avg_logprob <= -0.66. The line sits between the two."""
+    no_speech, logprob = getattr(seg, "no_speech_prob", 0.0), getattr(seg, "avg_logprob", 0.0)
+    return (no_speech > 0.4 and logprob < -0.5) or logprob < -1.0
+
+
+def drop_phantom(text: str) -> str:
+    plain = " ".join(text.lower().replace(".", " ").replace(",", " ").replace("!", " ").replace("?", " ").split())
+    return "" if plain in PHANTOM else text
 
 
 class WhisperEnglish:
@@ -76,10 +96,19 @@ class WhisperEnglish:
         self.name = f"faster-whisper-{self.size} ({device}, {compute})"
 
     def _run(self, audio: np.ndarray) -> str:
-        segments, _ = self.model.transcribe(audio, language="en", beam_size=1, initial_prompt=HINT,
-                                            vad_filter=False, condition_on_previous_text=False,
-                                            without_timestamps=True)
-        return " ".join(s.text.strip() for s in segments).strip()
+        # No text prompt: on short or noisy audio Whisper wrote the prompt itself back as the "transcript"
+        # (measured 29 Dec: 7 of 10 noise turns came back as "Nanded district complaint..." / "Thank you").
+        # Silero VAD inside faster-whisper skips non-speech; segments the model marks as non-speech are dropped.
+        segments, _ = self.model.transcribe(audio, language="en", beam_size=1, vad_filter=True, hotwords=HOTWORDS,
+                                            condition_on_previous_text=False, without_timestamps=True)
+        kept = [s.text.strip() for s in segments if not _is_noise(s)]
+        return drop_phantom(" ".join(kept).strip())
+
+    def spoken_language(self, audio: np.ndarray) -> tuple[str, float]:
+        """Which language is spoken in this turn (Whisper's language ID): ("hi", 0.83), ("en", 0.71)..."""
+        with self._lock:
+            lang, prob, _ = self.model.detect_language(audio.astype(np.float32))
+        return lang, float(prob)
 
     def transcribe(self, audio16k: np.ndarray, lang: str = "en") -> dict:
         t0 = time.perf_counter()

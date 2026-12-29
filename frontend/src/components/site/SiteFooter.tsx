@@ -18,7 +18,6 @@ export default function SiteFooter() {
           <h3>{s("f3h")}</h3>
           <a href={REPORT} target="_blank" rel="noopener">{s("rep")}</a>
           <Link href="/privacy">{s("priv")}</Link>
-          <Link href="/trust-centre">{t.footerTrust}</Link>
           {status && <a href={status} rel="noopener">{t.footerStatus}</a>}
           <Link href="/officer">{t.footerStaff}</Link>
         </nav>

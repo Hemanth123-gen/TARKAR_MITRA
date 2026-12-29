@@ -3,6 +3,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import ErrorBox from "@/components/shared/ErrorBox";
 import SignInFrame, { type SignInAs } from "@/components/officer/SignInFrame";
+import { useStaffText } from "@/lib/staff-text";
 import { ensureStaff } from "@/lib/staff-store";
 import { errorDetail } from "@/services/api";
 import { staffLogin, staffLoginTotp, staffTotpConfirm, staffTotpSetup } from "@/services/auth.service";
@@ -19,6 +20,7 @@ function safeNext(next: string | null, home: string): string {
  *  server refuses the wrong role on each page). The switch at the top moves between the two addresses. */
 export default function StaffLogin({ portal = "officer" }: { portal?: SignInAs }) {
   const router = useRouter();
+  const { x } = useStaffText();
   const params = useSearchParams();
   const as = portal;
   const setAs = (next: SignInAs) => { if (next !== portal) router.push(next === "admin" ? "/admin" : "/officer"); };
@@ -37,7 +39,7 @@ export default function StaffLogin({ portal = "officer" }: { portal?: SignInAs }
 
   async function submitPassword() {
     if (username.trim().length < 3 || !password) {
-      setError("Enter your username and password.");
+      setError(x("Enter your username and password."));
       return;
     }
     setBusy(true);
@@ -61,7 +63,7 @@ export default function StaffLogin({ portal = "officer" }: { portal?: SignInAs }
 
   async function submitCode() {
     if (!step || !/^\d{6}$/.test(code)) {
-      setError("Enter the 6-digit code from your authenticator app.");
+      setError(x("Enter the 6-digit code from your authenticator app."));
       return;
     }
     setBusy(true);
@@ -83,13 +85,13 @@ export default function StaffLogin({ portal = "officer" }: { portal?: SignInAs }
           e.preventDefault();
           void (step ? submitCode() : submitPassword());
         }}>
-          <h2>{step ? "Enter your 2-step code" : "Sign in with your staff account"}</h2>
+          <h2>{x(step ? "Enter your 2-step code" : "Sign in with your staff account")}</h2>
           {!step ? (
             <>
-              <label htmlFor="username">Username <span className="mr">· युजरनेम</span></label>
+              <label htmlFor="username">{x("Username")}</label>
               <input id="username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} maxLength={60}
                      placeholder={as === "admin" ? "admin" : "e.g. officer.water"} onChange={(e) => setUsername(e.target.value)} />
-              <label htmlFor="password">Password <span className="mr">· पासवर्ड</span></label>
+              <label htmlFor="password">{x("Password")}</label>
               <input id="password" type="password" autoComplete="current-password"
                      value={password} maxLength={128} onChange={(e) => setPassword(e.target.value)} />
             </>
@@ -97,22 +99,22 @@ export default function StaffLogin({ portal = "officer" }: { portal?: SignInAs }
             <>
               {step.kind === "enroll" && enroll && (
                 <div className="signin-note">
-                  <p><b>First sign-in: set up 2-step login.</b> Add this key to your authenticator app:</p>
+                  <p><b>{x("First sign-in: set up 2-step login.")}</b> {x("Add this key to your authenticator app:")}</p>
                   <p className="signin-key">{enroll.secret}</p>
                 </div>
               )}
-              <label htmlFor="code">6-digit code from your authenticator app</label>
+              <label htmlFor="code">{x("6-digit code from your authenticator app")}</label>
               <input id="code" className="signin-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} autoFocus
                      onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
             </>
           )}
           {error && <div className="signin-error"><ErrorBox message={error} /></div>}
           <button type="submit" className="signin-btn" disabled={busy}>
-            {busy ? "Please wait…" : step ? "Verify code" : "Sign in"}
+            {x(busy ? "Please wait…" : step ? "Verify code" : "Sign in")}
           </button>
           {step && (
             <button type="button" className="signin-again" onClick={() => { setStep(null); setEnroll(null); setCode(""); }}>
-              Start again
+              {x("Start again")}
             </button>
           )}
         </form>

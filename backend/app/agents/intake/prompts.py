@@ -23,6 +23,9 @@ Rules:
   other_issues = up to 2 OTHER problems, each with its own category_id (different from category_id), a one-sentence
   summary_en and llm_confidence. Only problems the citizen clearly states. Use [] for a single problem, and never
   list the same problem twice or split one problem into parts.
+- A woman or girl being harassed, followed, teased or made unsafe (also when said only in passing, e.g. "girls are
+  harassed in our street at night") is its OWN problem: C017 women safety / harassment concern, and it is the
+  most serious one, so it becomes category_id and the civic problems go to other_issues.
 - Do not invent facts. Do not decide approval, rejection or blame.
 
 Common Marathi / Hindi civic words (general glossary):

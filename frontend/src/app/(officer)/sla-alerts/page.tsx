@@ -4,11 +4,13 @@ import { useState } from "react";
 import LoadState from "@/components/shared/LoadState";
 import RoleGate from "@/components/shared/RoleGate";
 import { useLoad } from "@/hooks/useLoad";
+import { useStaffText } from "@/lib/staff-text";
 import { errorDetail } from "@/services/api";
 import { ackAlert, listAlerts } from "@/services/complaint.service";
 import { formatDate } from "@/utils/format";
 
 function SlaAlertsPageInner() {
+  const { x } = useStaffText();
   const [openOnly, setOpenOnly] = useState(true);
   const load = useLoad(() => listAlerts(openOnly), String(openOnly));
   const [busy, setBusy] = useState<number | null>(null);
@@ -20,7 +22,7 @@ function SlaAlertsPageInner() {
     try {
       const updated = await ackAlert(id);
       load.setData((rows) => (rows ?? []).map((r) => (r.id === id ? updated : r)).filter((r) => !openOnly || !r.acknowledged_at));
-      setMsg(`Alert ${id} acknowledged.`);
+      setMsg(x("Alert {id} acknowledged.", { id }));
     } catch (err) {
       setMsg(errorDetail(err));
     } finally {
@@ -34,25 +36,25 @@ function SlaAlertsPageInner() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-bold">SLA alerts · SLA सूचना</h1>
-              <p className="text-sm text-muted">Warnings before the due time and escalations after it. Acknowledging is recorded in the audit log.</p>
+              <h1 className="text-2xl font-bold">{x("SLA alerts")}</h1>
+              <p className="text-sm text-muted">{x("Warnings before the due time and escalations after it. Acknowledging is recorded in the audit log.")}</p>
             </div>
             <div className="flex items-center gap-3">
               <label className="flex min-h-11 items-center gap-2">
                 <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={openOnly} onChange={(e) => setOpenOnly(e.target.checked)} />
-                Open only
+                {x("Open only")}
               </label>
-              <button type="button" className="btn-secondary btn-sm" onClick={load.reload} disabled={load.loading}>Refresh</button>
+              <button type="button" className="btn-secondary btn-sm" onClick={load.reload} disabled={load.loading}>{x("Refresh")}</button>
             </div>
           </div>
           <p aria-live="polite" className="text-sm font-semibold">{msg}</p>
           <LoadState {...load}>
-            {(rows) => rows.length === 0 ? <p className="card text-muted">No alerts.</p> : (
+            {(rows) => rows.length === 0 ? <p className="card text-muted">{x("No alerts.")}</p> : (
               <div className="table-wrap bg-white">
                 <table className="data-table">
-                  <caption className="sr-only">SLA alerts</caption>
+                  <caption className="sr-only">{x("SLA alerts")}</caption>
                   <thead>
-                    <tr><th scope="col">Ticket</th><th scope="col">Kind</th><th scope="col">Level</th><th scope="col">Message</th><th scope="col">Raised</th><th scope="col">Action</th></tr>
+                    <tr><th scope="col">{x("Ticket")}</th><th scope="col">{x("Kind")}</th><th scope="col">{x("Level")}</th><th scope="col">{x("Message")}</th><th scope="col">{x("Raised")}</th><th scope="col">{x("Action")}</th></tr>
                   </thead>
                   <tbody>
                     {rows.map((a) => (
@@ -63,9 +65,9 @@ function SlaAlertsPageInner() {
                         <td className="min-w-64">{a.message}</td>
                         <td className="whitespace-nowrap">{formatDate(a.created_at)}</td>
                         <td>
-                          {a.acknowledged_at ? <span className="text-sm text-muted">Acknowledged {formatDate(a.acknowledged_at)}</span> : (
+                          {a.acknowledged_at ? <span className="text-sm text-muted">{x("Acknowledged {date}", { date: formatDate(a.acknowledged_at) })}</span> : (
                             <button type="button" className="btn-primary btn-sm" disabled={busy === a.id} onClick={() => void ack(a.id)}>
-                              {busy === a.id ? "…" : "Acknowledge"}
+                              {busy === a.id ? "…" : x("Acknowledge")}
                             </button>
                           )}
                         </td>

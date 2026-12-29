@@ -4,7 +4,7 @@ export default function BarChart({ title, data, color = "#0b6e6a" }: {
 }) {
   const max = Math.max(1, ...data.map((d) => d.value));
   const rowH = 30;
-  const labelW = 130;
+  const labelW = 150;
   const width = 420;
   const height = Math.max(rowH, data.length * rowH);
   return (

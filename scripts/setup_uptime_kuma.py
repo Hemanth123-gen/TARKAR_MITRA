@@ -25,7 +25,8 @@ from pathlib import Path
 import socketio
 
 KUMA = os.environ.get("KUMA_URL", "http://127.0.0.1:13001")  # tunnel port (3001 = the laptop's own Kuma)
-CREDS = Path.home() / ".takrar" / "prod_kuma_credentials.txt"
+# KUMA_CREDS: the laptop's own local Kuma keeps its own password file, never the production one
+CREDS = Path(os.environ.get("KUMA_CREDS", Path.home() / ".takrar" / "prod_kuma_credentials.txt"))
 SLUG = "takrar"
 
 
@@ -45,6 +46,12 @@ def monitors(site: str) -> list[dict]:
         {**base, "type": "keyword", "name": "GPU AI worker (laptop)", "url": "http://api:8000/api/v1/health/ai",
          "keyword": '"gpu_worker":"online"', "invertKeyword": False},
     ]
+
+
+def local_monitors(site: str) -> list[dict]:
+    """The laptop stack (site 'localhost') has no public HTTPS address and no Langfuse: leave those two out."""
+    skip = {"Website (public HTTPS)", "AI tracing (Langfuse, self-hosted)"}
+    return [m for m in monitors(site) if site != "localhost" or m["name"] not in skip]
 
 
 def password() -> str:
@@ -105,7 +112,7 @@ def main(site: str) -> None:
         sys.exit(f"login failed: {r.get('msg')} (credentials file: {CREDS})")
     got_list.wait(10)
 
-    wanted = monitors(site)
+    wanted = local_monitors(site)
     for m in wanted:
         if m["name"] in current:
             print("monitor exists:", m["name"])
@@ -115,6 +122,10 @@ def main(site: str) -> None:
         print("monitor added: " if r.get("ok") else "monitor FAILED: ", m["name"], "" if r.get("ok") else r.get("msg"))
         got_list.wait(10)
 
+    for _ in range(20):  # Kuma pushes the new list a little after "add": wait until every monitor has its id
+        if all(m["name"] in current for m in wanted):
+            break
+        time.sleep(0.5)
     r = sio.call("addStatusPage", ("Takrar Mitra status", SLUG), timeout=30)
     print("status page:", "created" if r.get("ok") else f"already there ({r.get('msg')})")
     group = [{"name": "Takrar Mitra services",

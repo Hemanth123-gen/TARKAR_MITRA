@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from app.core import problem_words, talukas
+from app.core import fields, problem_words, talukas
 from app.core.talukas import TALUKAS
 
 MAX_NOT_HEARD = 2
@@ -120,9 +120,22 @@ AGAIN = "again:"      # "again:<question>": say "please say it again", then the 
 MAX_AGAIN = 2         # an unclear answer is asked again at most twice; then go on (everything can be fixed on screen)
 
 
+# words that are never a place name: chatter, politeness, filler ("you want it?" is not a village)
+FILLER = {"you", "it", "i", "we", "they", "he", "she", "what", "want", "okay", "ok", "hello", "hi", "thank", "thanks",
+          "sorry", "please", "yes", "yeah", "hmm", "umm", "so", "just", "very", "much", "know", "think", "go", "going",
+          "for", "to", "with", "from", "about", "joining", "coming", "doing", "watching", "do", "did", "can", "will",
+          "be", "am", "are", "have", "has", "had", "me", "your", "him", "her", "them", "us", "one", "all", "any",
+          "हो", "हां", "हाँ", "जी", "धन्यवाद", "माफ", "करा", "कृपया", "ठीक", "बरं", "अच्छा", "शुक्रिया", "क्या", "काय"}
+
+
 def village_answer_ok(text: str) -> bool:
-    """An answer to "which village / ward": at least one real word or a ward number (not only "our village")."""
-    return any(w.isdigit() or (len(w) >= 2 and w not in NOT_A_NAME) for w in _words(text))
+    """An answer to "which village / ward": a short answer with a real name or a ward number (not only "our
+    village", not chatter like "thank you" or "you want it?")."""
+    words = _words(text)
+    if not words or len(words) > 8:
+        return False
+    return any(w.isdigit() or (len(w) >= 2 and w not in NOT_A_NAME and w not in FILLER and w not in GREETINGS)
+               for w in words)
 
 
 def since_answer_ok(text: str) -> bool:
@@ -195,17 +208,20 @@ class Dialogue:
                 self.turns.append(answer)  # the citizen was still telling the complaint (a pause): keep it
             if not ok and (again := self._again(question)):
                 return again
-            self.places[question] = answer
+            if ok:  # an answer that was still unclear after asking again is NOT saved (filled on screen)
+                self.places[question] = answer
         elif question == "ask_since":
             if not since_answer_ok(answer) and (again := self._again(question)):
                 return again
-            self.since = answer
+            if since_answer_ok(answer):
+                self.since = answer
             return AI_CHECK
         elif question == "ask_more":  # asked because the AI found the problem unclear
             if len(_words(answer)) < 3 and (again := self._again(question)):
                 return again
-            self.turns.append(answer)
-            self.redo_ai = True
+            if len(_words(answer)) >= 3:
+                self.turns.append(answer)
+                self.redo_ai = True
             return AI_CHECK
         else:  # the complaint, or "tell me more about the problem"
             self.turns.append(answer)
@@ -273,12 +289,11 @@ class Dialogue:
     def spoken_details(self) -> dict[str, str | None]:
         """Taluka (matched by code to the Nanded list), village/ward (as said) and since when, from the answers."""
         found = talukas.mentioned(self.text)
-        village = (self.places.get("ask_village") or village_phrase(self.text) or "").strip(" .,।!?") or None
-        if village and village.isascii():
-            village = village.title()  # "kapshi village" -> "Kapshi Village" on the letter
+        # only the value, not the sentence: "it is village Gurgaon" -> "Gurgaon", "some past three days" -> "3 days"
+        village = fields.clean_place(self.places.get("ask_village") or village_phrase(self.text))
         return {"taluka": next(iter(found)) if len(found) == 1 else None,
                 "locality": village[:120] if village else None,
-                "problem_since": self.since.strip(" .,।!?")[:120] if self.since else None}
+                "problem_since": fields.clean_since(self.since) or fields.clean_since(self.text)}
 
     def _ask_name(self) -> str:
         self.asking_name, self.not_heard = True, 0

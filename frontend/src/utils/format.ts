@@ -15,13 +15,20 @@ export function formatDate(iso: string | null | undefined, lang: Lang = "en", wi
 }
 
 /** "in 3 h" / "2 d overdue" for SLA columns (staff screens, English). */
-export function slaText(iso: string | null | undefined, now = Date.now()): { text: string; overdue: boolean } {
+const SLA_WORDS: Record<Lang, { d: string; h: string; min: string; late: (s: string) => string; within: (s: string) => string }> = {
+  en: { d: "d", h: "h", min: "min", late: (s) => `${s} overdue`, within: (s) => `in ${s}` },
+  mr: { d: "दिवस", h: "तास", min: "मिनिटे", late: (s) => `${s} उशीर`, within: (s) => `${s} मध्ये` },
+  hi: { d: "दिन", h: "घंटे", min: "मिनट", late: (s) => `${s} देरी`, within: (s) => `${s} में` },
+};
+
+export function slaText(iso: string | null | undefined, now = Date.now(), lang: Lang = "en"): { text: string; overdue: boolean } {
   if (!iso) return { text: "—", overdue: false };
+  const w = SLA_WORDS[lang];
   const diff = new Date(iso).getTime() - now;
   const abs = Math.abs(diff);
   const h = Math.round(abs / 3600000);
-  const span = h >= 48 ? `${Math.round(h / 24)} d` : h >= 1 ? `${h} h` : `${Math.max(1, Math.round(abs / 60000))} min`;
-  return diff < 0 ? { text: `${span} overdue`, overdue: true } : { text: `in ${span}`, overdue: false };
+  const span = h >= 48 ? `${Math.round(h / 24)} ${w.d}` : h >= 1 ? `${h} ${w.h}` : `${Math.max(1, Math.round(abs / 60000))} ${w.min}`;
+  return diff < 0 ? { text: w.late(span), overdue: true } : { text: w.within(span), overdue: false };
 }
 
 export function pct(x: number | null | undefined): string {

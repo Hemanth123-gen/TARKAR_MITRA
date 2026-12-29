@@ -88,7 +88,6 @@ export default function ProblemRoute() {
           <Path key={`${problem}-${better}`} problem={problem} better={better} />
           <div className="end">
             <Link className="bt" href="/chat" onClick={() => chooseProblem(problem)}><Icon name="mic" /><span>{s("raise")}</span></Link>
-            <p className="note">{s("wn")}</p>
           </div>
         </div>
       </div>

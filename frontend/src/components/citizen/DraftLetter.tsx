@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import PrivacyNotice from "@/components/citizen/PrivacyNotice";
-import AiLabel from "@/components/shared/AiLabel";
 import ErrorBox from "@/components/shared/ErrorBox";
 import Spinner from "@/components/shared/Spinner";
 import Icon from "@/components/site/Icon";
@@ -108,9 +107,10 @@ export default function DraftLetter({ draft, words, spokenName, onSent, onCancel
     <form ref={form} className="grid gap-3" noValidate onSubmit={(e) => { e.preventDefault(); if (!busy) void submit(); }}>
       <header><h2 id="letter-title" tabIndex={-1}>{s("dT")}</h2><button className="x" type="button" disabled={busy} onClick={onCancel}>{s("cancel")}</button></header>
       {words && <p className="wd"><b>{s("said")}</b>{words}</p>}
-      {mustChoose ? <p className="warn">{t.aiOffline}</p> : <div><AiLabel text={t.aiLabel} /></div>}
+      {!draft.ai_available ? <p className="warn">{t.aiOffline}</p> : mustChoose ? <p className="warn">{t.pickType}</p> : null}
       {!mustChoose && draft.summary && <p className="wd" lang="en">{draft.summary}</p>}
       {urgent && <p className="warn red">{t.urgentNotice}</p>}
+      {draft.other_issues.length > 0 && <p className="warn">{t.manyProblems.replace("{n}", String(draft.other_issues.length + 1))}</p>}
 
       <Line id="category" label={s("kP")} missing={!categoryId} error={shown("category")}>
         {catError ? <ErrorBox message={t.errNetwork} onRetry={() => { setCatError(false); void fetchCategories(); }} retryLabel={t.retry} />
