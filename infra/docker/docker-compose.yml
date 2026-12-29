@@ -122,7 +122,7 @@ services:
     tmpfs: [/tmp]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    command: ["sh", "-c", "alembic upgrade head && python -m app.graph.checkpoints --setup && python -m app.mock.csv_loader && python -m app.agents.policy.policy_data --out /opa-data && python -m app.database.roles"]
+    command: ["sh", "-c", "alembic upgrade head && python -m app.graph.checkpoints --setup && python -m app.mock.csv_loader && python -m app.policy_updates.service && python -m app.agents.policy.policy_data --out /opa-data && python -m app.database.roles"]
     environment:
       APP_DB_USER: ${APP_DB_USER:-takrar_app}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?generate secrets first}

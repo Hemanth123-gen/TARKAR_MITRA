@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import MoreDetails from "@/components/citizen/MoreDetails";
 import ErrorBox from "@/components/shared/ErrorBox";
 import StatusBadge from "@/components/shared/StatusBadge";
 import { useI18n } from "@/hooks/useI18n";
@@ -84,6 +85,9 @@ export default function TrackingView({ view, proof, onChanged, saidNo = false }:
         <p>{t.submittedOn}: {formatDate(view.submitted_at, lang)}</p>
         {view.sla_due_at && <p>{t.dueBy}: {formatDate(view.sla_due_at, lang)}</p>}
       </div>
+      {proof === "citizen" && view.questions && view.questions.length > 0 && (
+        <MoreDetails gid={view.grievance_id} questions={view.questions} onSaved={onChanged} />
+      )}
 
       {view.linked_tickets.length > 0 && (
         <section className="card space-y-3" aria-labelledby={`p-${view.grievance_id}`}>

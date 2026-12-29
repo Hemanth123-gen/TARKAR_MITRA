@@ -4,12 +4,13 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from sqlalchemy import delete, update
 
 from app.config import get_settings
 from app.core import idempotency
 from app.core import state_machine as sm
 from app.core.unit_of_work import UnitOfWork
-from app.database.models import Category, Citizen, Department, Grievance
+from app.database.models import Category, Citizen, Department, Grievance, IdempotencyKey
 from app.dependencies import CitizenClaims, Credentials, DbSession, current_citizen, current_staff, require_roles
 from app.observability import tracing
 from app.schemas.grievance import (
@@ -100,6 +101,18 @@ async def confirm_draft(draft_id: str, body: DraftConfirm, request: Request, db:
         raise HTTPException(status_code=404, detail="Draft not found")
     s = get_settings()
     account, mobile = await _account(db, claims)
+    # Extension 05: the connection dropped after the complaint was saved and the device retries -> the same
+    # complaint and the same reference number again (never a second ticket)
+    saved = await db.get(IdempotencyKey, f"draft-confirm:{draft_id}")
+    if saved is not None:
+        body_saved = dict(saved.response_body or {})
+        if body_saved.get("citizen") != claims["sub"]:
+            raise HTTPException(status_code=409, detail="This draft was already confirmed")
+        if not body_saved.get("grievance_id"):
+            raise HTTPException(status_code=409, detail="Your complaint is still being saved. Please try again "
+                                                        "in a few seconds.")
+        body_saved.pop("citizen", None)
+        return GrievanceCreated(**body_saved)
     await rate_limit.enforce(db, f"submit:ip:{rate_limit.client_ip(request)}", s.submit_limit_per_ip, 600)
     await rate_limit.enforce(db, f"submit:mobile:{account.mobile_lookup}", s.submit_limit_per_mobile, 3600)
     await db.rollback()
@@ -107,10 +120,14 @@ async def confirm_draft(draft_id: str, body: DraftConfirm, request: Request, db:
     citizen = {**body.model_dump(include={"name", "email"}), "mobile": mobile}
     try:
         result, status, parts = await confirmation.confirm_draft(db, draft_id, edits=edits, citizen=citizen,
-                                                                 keep_other_issues=body.keep_other_issues)
+                                                                 keep_other_issues=body.keep_other_issues,
+                                                                 answers=body.answers)
     except confirmation.DraftError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except svc.ServiceError as exc:
+        await db.rollback()
+        async with UnitOfWork(db):  # nothing was saved: let the citizen correct it and confirm again
+            await db.execute(delete(IdempotencyKey).where(IdempotencyKey.key == f"draft-confirm:{draft_id}"))
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     linked = []
     for part in parts:
@@ -118,7 +135,11 @@ async def confirm_draft(draft_id: str, body: DraftConfirm, request: Request, db:
         linked.append(LinkedPart(grievance_id=part.grievance_id, category=cat.category if cat else None,
                                  department=await _department_name(db, part.department_id),
                                  tracking_link=part.tracking_link))
-    return _created(result, status, linked)
+    out = _created(result, status, linked)
+    async with UnitOfWork(db):  # remember the answer for a retry of this same confirmation
+        await db.execute(update(IdempotencyKey).where(IdempotencyKey.key == f"draft-confirm:{draft_id}")
+                         .values(response_body={**out.model_dump(mode="json"), "citizen": claims["sub"]}))
+    return out
 
 
 @router.post("", response_model=GrievanceCreated, status_code=201)

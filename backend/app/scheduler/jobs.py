@@ -14,6 +14,7 @@ from sqlalchemy import text
 from app.agents.memory import embeddings
 from app.core import audit_chain, job_queue
 from app.database.connection import get_sessionmaker
+from app.policy_updates import service as policy_updates
 from app.security import rate_limit
 from app.services import feature_flags, inference_gateway, sla_service, voice_retention
 
@@ -82,9 +83,10 @@ async def sla_check() -> None:
             return
         try:
             result = await sla_service.scan(db)
-            if result.warnings or result.escalations:
-                log.info("SLA check: %s open scanned, %s warnings, %s escalations",
-                         result.scanned, result.warnings, result.escalations)
+            if result.warnings or result.escalations or result.reminders or result.silent_flagged:
+                log.info("SLA check: %s open scanned, %s warnings, %s escalations, %s reminders, %s silent flagged",
+                         result.scanned, result.warnings, result.escalations, result.reminders,
+                         result.silent_flagged)
         finally:
             await db.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": LOCK_SLA})
             await db.commit()
@@ -93,6 +95,12 @@ async def sla_check() -> None:
 async def sync_flags() -> None:
     async with get_sessionmaker()() as db:
         await feature_flags.push_to_opa(db)
+
+
+async def sync_policy() -> None:
+    """Extension 01: OPA always holds the ACTIVE policy snapshot (also after an OPA restart)."""
+    async with get_sessionmaker()() as db:
+        await policy_updates.push_to_opa(db)
 
 
 async def warm_backup() -> None:
@@ -115,6 +123,8 @@ def build_scheduler() -> AsyncIOScheduler:
                       next_run_time=datetime.now(UTC) + timedelta(seconds=30))
     scheduler.add_job(sync_flags, "interval", seconds=30, id="sync_flags", max_instances=1,
                       next_run_time=datetime.now(UTC) + timedelta(seconds=3))
+    scheduler.add_job(sync_policy, "interval", seconds=30, id="sync_policy", max_instances=1,
+                      next_run_time=datetime.now(UTC) + timedelta(seconds=4))
     scheduler.add_job(warm_backup, "interval", minutes=5, id="warm_backup", max_instances=1,
                       next_run_time=datetime.now(UTC) + timedelta(seconds=10))
     scheduler.add_job(voice_cleanup, "interval", hours=1, id="voice_retention", max_instances=1,

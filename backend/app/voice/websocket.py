@@ -32,8 +32,8 @@ from app.core.unit_of_work import UnitOfWork
 from app.database.connection import get_sessionmaker
 from app.database.models import VoiceRecording
 from app.security import encryption, rate_limit
-from app.voice import audio_cache, readback, stt
-from app.voice.dialogue_manager import AGAIN, AI_CHECK, NOT_A_NAME, Dialogue, has_since
+from app.voice import audio_cache, policy_questions, readback, stt, tts
+from app.voice.dialogue_manager import AGAIN, AI_CHECK, NOT_A_NAME, POLICY, Dialogue, has_since
 from app.voice.gateway import TurnDetector
 
 log = logging.getLogger(__name__)
@@ -124,6 +124,36 @@ class Session:
         await self.send({"type": "say", "key": key, "text": audio_cache.text_for(self.lang, key),
                          "audio_url": audio_cache.url_for(self.lang, key), "audio_b64": None})
 
+    async def say_policy(self, key: str) -> None:
+        """Extension 01: a question of the active district rules. Not pre-recorded (the rules change while the
+        system runs), so Piper speaks it; without a voice the text is shown and the citizen answers anyway."""
+        spec = self.dialogue._spec(key[len(POLICY):]) or {}
+        text = policy_questions.spoken(spec.get("field_id", ""), spec.get("prompt", ""), self.lang)
+        wav = await asyncio.to_thread(tts.synthesize, text, self.lang) if tts.available(self.lang) else None
+        await self.send({"type": "say", "key": key, "text": text, "audio_url": None,
+                         "audio_b64": base64.b64encode(wav).decode() if wav else None})
+
+    async def load_policy(self, draft: dict | None) -> None:
+        """Extension 01: which questions the ACTIVE rules ask for the drafted problem in this taluka (once)."""
+        if self.dialogue.policy is not None or not draft:
+            return
+        from app import policy_updates
+        from app.policy_updates import snapshot as ps
+
+        cat = draft.get("category_id")
+        if not cat or cat in readback.SENSITIVE or draft.get("needs_category_choice"):
+            self.dialogue.policy = []  # private problems / unsure category: questions only on the letter
+            return
+        try:
+            async with get_sessionmaker()() as db:
+                snap = await policy_updates.active(db)
+            eff = ps.effective(snap, cat, self.dialogue.spoken_details()["taluka"] or draft.get("taluka"))
+            self.dialogue.policy = [{"field_id": f, **snap.fields[f]} for f in eff.required_fields
+                                    if f in snap.fields] if eff else []
+        except Exception:  # noqa: BLE001 - the letter still shows the questions
+            log.exception("could not load the district questions")
+            self.dialogue.policy = []
+
     # ---- early speech-to-text (gateway.py module doc) ----
     def attach_early(self, turn) -> None:
         """Give a finished turn its early speech-to-text task, but only if it ran on exactly this audio."""
@@ -180,7 +210,9 @@ class Session:
             if key.startswith(AGAIN):  # unclear answer: "sorry, please say it again", then the same question
                 await self.say("not_heard")
                 key = key[len(AGAIN):]
-            if not (key == "please_wait" and self.said_wait):
+            if key.startswith(POLICY):
+                await self.say_policy(key)
+            elif not (key == "please_wait" and self.said_wait):
                 await self.say(key)
             if key != "please_wait":
                 self.said_wait = False  # a follow-up question came after "please wait": say it again at the end
@@ -220,6 +252,7 @@ class Session:
         if self.dialogue.redo_ai and self.first_draft is not None:
             self.dialogue.redo_ai = False
             self.start_draft(again=True)  # the new detail goes into the final draft; questions use the first answer
+            await self.load_policy(self.first_draft)
             return self.dialogue.after_ai(self.first_draft)
         self.start_draft()
         try:
@@ -232,6 +265,7 @@ class Session:
         except Exception:  # noqa: BLE001 - no AI answer: finish; make_draft writes it once more
             log.exception("draft for the AI check failed")
             return self.dialogue.after_ai(None)
+        await self.load_policy(self.first_draft)
         return self.dialogue.after_ai(self.first_draft)
 
     async def make_draft(self) -> None:
@@ -249,6 +283,8 @@ class Session:
             log.exception("early draft failed; retrying")
             draft = await self._write_draft(self.dialogue.complaint)
         draft = await self._add_spoken_details(draft)
+        if self.dialogue.answers:  # Extension 01: spoken answers to the district questions, shown on the letter
+            draft["answers"] = dict(self.dialogue.answers)
         await self.send({"type": "draft", "draft": draft, "citizen_name": self.dialogue.name,
                          "readback": await readback.build(draft, self.lang)})
 

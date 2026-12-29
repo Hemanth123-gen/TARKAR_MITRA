@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import PolicyQuestions, { cleanAnswers, fetchQuestions, type AnswerValue, type PolicyQuestion } from "@/components/citizen/PolicyQuestions";
 import PrivacyNotice from "@/components/citizen/PrivacyNotice";
 import ErrorBox from "@/components/shared/ErrorBox";
 import Spinner from "@/components/shared/Spinner";
 import Icon from "@/components/site/Icon";
 import { citizenError } from "@/lib/errors";
+import { isConnectionProblem, savePending, sendPending } from "@/lib/pending-submit";
 import { placeName } from "@/lib/home-text";
 import { TALUKAS, type Dict } from "@/lib/i18n";
 import { chosenProblem, PROBLEMS } from "@/lib/problems";
@@ -62,10 +64,38 @@ export default function DraftLetter({ draft, words, spokenName, onSent, onCancel
   const [busy, setBusy] = useState(false);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false); // Extension 05: saved on the phone, sent when back online
   const form = useRef<HTMLFormElement>(null);
 
   const fetchCategories = () => getCategories().then(setCategories).catch(() => setCatError(true));
   useEffect(() => { void fetchCategories(); }, []);
+  // the questions the district's active local rules ask for this problem (and taluka)
+  const qKey = categoryId ? `${categoryId}|${taluka}` : "";
+  const [fetched, setFetched] = useState<{ key: string; q: PolicyQuestion[] }>({ key: "", q: [] });
+  const questions = fetched.key === qKey ? fetched.q : [];
+  const [answers, setAnswers] = useState<Record<string, AnswerValue | "">>(() => ({ ...(draft.answers ?? {}) })); // spoken answers
+  useEffect(() => {
+    if (!waiting) return;
+    let live = true;
+    const tryAgain = () => {
+      void sendPending().then((r) => {
+        if (!live || r === "wait") return;
+        setWaiting(false);
+        if (r && r !== "gone") onSent(r);
+        else { setBusy(false); setExpired(true); setError(t.draftExpired); }
+      });
+    };
+    window.addEventListener("online", tryAgain);
+    const timer = setInterval(tryAgain, 15000);
+    return () => { live = false; window.removeEventListener("online", tryAgain); clearInterval(timer); };
+  }, [waiting, onSent, t]);
+  useEffect(() => {
+    if (!qKey) return;
+    let live = true;
+    fetchQuestions(categoryId, taluka).then((q) => { if (live) setFetched({ key: qKey, q }); })
+      .catch(() => { if (live) setFetched({ key: qKey, q: [] }); });
+    return () => { live = false; };
+  }, [qKey, categoryId, taluka]);
 
   const errors = useMemo(() => ({
     category: categoryId ? null : t.errCategory,
@@ -93,9 +123,16 @@ export default function DraftLetter({ draft, words, spokenName, onSent, onCancel
       name: name.trim(), mobile: normalizeMobile(mobile) ?? mobile, email: email.trim(), consent: true,
     };
     if (draft.other_issues.length > 0) body.keep_other_issues = keep;
+    const given = cleanAnswers(answers);
+    if (Object.keys(given).length) body.answers = given;
     try {
       onSent(await confirmDraft(draft.draft_id, body));
     } catch (err) {
+      if (isConnectionProblem(err)) { // Extension 05: keep it on the phone and send it when the network is back
+        savePending({ draftId: draft.draft_id, body, at: Date.now() });
+        setWaiting(true);
+        return;
+      }
       setBusy(false);
       const over = err instanceof ApiError && (err.status === 404 || err.status === 409);
       setExpired(over);
@@ -134,6 +171,8 @@ export default function DraftLetter({ draft, words, spokenName, onSent, onCancel
       <Line id="locality" label={t.locality} missing={!locality.trim() && draft.missing.includes("place")}>
         <input id="locality" value={locality} maxLength={120} autoComplete="off" onChange={(e) => setLocality(e.target.value)} />
       </Line>
+      <PolicyQuestions questions={questions} answers={answers} lang={lang} title={t.moreQuestions}
+                       onChange={(id, v) => setAnswers((a) => ({ ...a, [id]: v }))} />
       {draft.problem_since && <div className="fd"><small>{s("kS")}</small><b>{draft.problem_since}</b></div>}
       <div className="two">
         <div className="fd"><small>{s("kD")}</small><b>{category ? serviceName(lang, category.responsible_department) : "–"}</b></div>
@@ -174,6 +213,7 @@ export default function DraftLetter({ draft, words, spokenName, onSent, onCancel
         <span>{t.consentText}</span>
       </label>
       {shown("consent") && <p id="consent-err" className="font-semibold text-red-700">{errors.consent}</p>}
+      {waiting && <p role="status" className="warn">{t.sendLater}</p>}
       {error && <ErrorBox message={error} onRetry={expired ? onExpired : () => void submit()} retryLabel={expired ? t.fileComplaint : t.retry} />}
       {busy ? <Spinner label={t.submitting} /> : <button className="bt" type="submit"><Icon name="ok" />{s("conf")}</button>}
     </form>

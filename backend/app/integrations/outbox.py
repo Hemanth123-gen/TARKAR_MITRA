@@ -26,7 +26,7 @@ from app.security import encryption
 log = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
 WEBHOOK_TYPES = ["grievance.routed", "grievance.human_review", "grievance.assigned", "grievance.resolved",
-                 "grievance.closed", "grievance.reopened", "grievance.escalated"]
+                 "grievance.closed", "grievance.reopened", "grievance.escalated", "grievance.reassigned"]
 
 
 def handled_types() -> list[str]:
@@ -38,7 +38,9 @@ class PermanentFailure(Exception):
     """Do not retry (e.g. blocked by policy)."""
 
 
-SUBJECTS = {"receipt": "Complaint received", "status": "Complaint status update", "walkin_pin": "Complaint receipt"}
+SUBJECTS = {"receipt": "Complaint received", "status": "Complaint status update", "walkin_pin": "Complaint receipt",
+            "more_info": "More details needed", "reminder_confirm": "Reminder: is your problem fixed?",
+            "reminder_details": "Reminder: details needed"}
 
 
 async def _deliver_citizen_message(db: AsyncSession, event: OutboxEvent) -> None:
