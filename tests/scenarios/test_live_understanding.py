@@ -6,11 +6,25 @@ sensitive cases, several problems in one complaint, and the confirm guard for va
 
 Run:  LIVE=1 backend/.venv/Scripts/python -m pytest tests/scenarios/test_live_understanding.py -q
 """
+import httpx
 import pytest
 
 from tests.scenarios.test_live_agents import confirm, draft
 
-pytestmark = pytest.mark.skipif(__import__("os").environ.get("LIVE") != "1", reason="live: set LIVE=1")
+
+def _ai_running() -> bool:
+    """These tests judge the AI's understanding, so they need a model (GPU worker or CPU backup). CI has none:
+    there the safety fallbacks are tested elsewhere and these skip, like the other AI tests."""
+    try:
+        mode = httpx.get("https://localhost/api/v1/health/ai", verify=False, timeout=10).json().get("mode")  # noqa: S501
+    except (httpx.HTTPError, ValueError):
+        return False
+    return mode in ("gpu", "cpu")
+
+
+pytestmark = [pytest.mark.skipif(__import__("os").environ.get("LIVE") != "1", reason="live: set LIVE=1"),
+              pytest.mark.skipif(__import__("os").environ.get("LIVE") == "1" and not _ai_running(),
+                                 reason="no AI model running (CI)")]
 
 WATER = {"C003", "C004", "C005"}
 ROAD = {"C001", "C002"}
