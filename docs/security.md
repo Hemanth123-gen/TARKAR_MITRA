@@ -7,8 +7,10 @@ This page sums up the controls and where they live in the code. Related document
 ## 1. Sign-in and roles
 
 **Staff** (`backend/app/security/auth.py`, `tokens.py`, `passwords.py`, `totp.py`)
-- Password hashed with **Argon2id**; then a **TOTP 2-step code**, which is required: first login must set up an
-  authenticator app. A used code cannot be reused.
+- Password hashed with **Argon2id**. Two sign-in pages: `/officer` (officers, sensitive officer, supervisor) and
+  `/admin` (admin only); the server refuses the wrong role on each page.
+- **TOTP 2-step code: switchable** (`STAFF_2FA_REQUIRED`, currently off by the team's choice for the demo). When on,
+  the first login sets up an authenticator app and a used code cannot be reused.
 - 5 wrong passwords or codes → account locked 15 minutes. Login rate limits per IP and per username.
 - Access token: 15 minutes, **EdDSA (Ed25519) JWT**; only EdDSA is accepted (blocks `alg=none` tricks); issuer,
   audience, expiry and token type are checked.
@@ -18,9 +20,13 @@ This page sums up the controls and where they live in the code. Related document
   the session: 7 days after the password + 2-step login, the officer must sign in again. Reusing an old token ends
   every session in that family.
 
-**Citizens** need no account to complain.
-- "My complaints": mobile → 6-digit OTP (5 minutes, 5 tries, stored hashed and bound to the number) → 30-minute
-  token. The answer is the same for known and unknown numbers.
+**Citizens** need an account to file a complaint online (typed or voice); the server refuses the draft and the
+filing without a citizen login, and always uses the account's own mobile number. An e-mail address is required on
+every complaint. Walk-ins are entered by office staff (staff login).
+- Account at `/citizen` (sign-up shown first): sign up with username + mobile + e-mail + password (typed twice, 8+ characters,
+  **Argon2id** hash). Log in with username + password + mobile: all three must match; the answer never says which
+  one was wrong; 5 wrong tries → locked 15 minutes. Then a 30-minute token + a 30-day rotating `HttpOnly` cookie.
+  Complaints filed earlier with the same mobile join the account.
 - Tracking link: 128-bit random token, stored only as a hash, shows status only; valid 365 days, cut to 30 days
   after the citizen closes the case.
 - Walk-in (entered by office staff, staff login required) without a mobile: 6-digit PIN, stored as an Argon2id hash; 5 tries per ticket per 15 minutes.
@@ -96,7 +102,7 @@ codes with placeholders, and can mask known names.
 | Tracking-link lookups | `TRACK_LIMIT_PER_IP` (default 60) per 10 min per IP |
 | PIN lookups | 20 per 15 min per IP, 5 per 15 min per ticket |
 | Staff login | 20 per 10 min per IP, 10 per 10 min per username; TOTP step 20 per 10 min per IP |
-| Citizen OTP | request: 10 per 15 min per IP, 3 per 15 min per mobile; verify: 20 per 15 min per IP |
+| Citizen login | 20 per 10 min per IP, 10 per 10 min per username; sign-up 10 per 15 min per IP |
 | Feedback / dispute | 20 per 10 min per IP |
 
 "IP" is the visitor's real address: Caddy overwrites `X-Forwarded-For` with it (a forged header from the internet is
@@ -133,7 +139,9 @@ ignored) and the API, which has no published port, trusts only that header (`--f
 - The production server is in Mumbai. Postgres, OPA, n8n, Ollama and the CPU worker run on it.
 - AI traces go to **self-hosted Langfuse on the same server**, masked, so complaint data does not leave India.
 - Speech-to-text runs only on our own workers (laptop GPU or server CPU) over the mTLS link.
-- SMS and e-mail go to Mailpit in the demo; nothing is sent to outside services.
+- Citizen e-mails (receipt + tracking link, status updates; no complaint details for sensitive cases, checked by
+  OPA) go through the configured mail server over STARTTLS with a login (the Takrar Gmail account). Without mail
+  settings they go to the local Mailpit test inbox.
 
 ## 12. CI security checks (`.github/workflows/ci.yml`)
 

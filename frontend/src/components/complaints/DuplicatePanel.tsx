@@ -6,6 +6,7 @@ import ErrorBox from "@/components/shared/ErrorBox";
 import Spinner from "@/components/shared/Spinner";
 import StatusBadge from "@/components/shared/StatusBadge";
 import { useLoad } from "@/hooks/useLoad";
+import { useStaffText } from "@/lib/staff-text";
 import { errorDetail } from "@/services/api";
 import { decideIncident, getDuplicates, getIncident } from "@/services/complaint.service";
 import type { IncidentGroup, StaffView } from "@/types/api";
@@ -16,6 +17,7 @@ function candidateId(c: Record<string, unknown> | string): string {
 }
 
 function GroupBox({ groupId, canDecide }: { groupId: number; canDecide: boolean }) {
+  const { x } = useStaffText();
   const [group, setGroup] = useState<IncidentGroup | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -38,7 +40,7 @@ function GroupBox({ groupId, canDecide }: { groupId: number; canDecide: boolean 
     setMsg(null);
     try {
       const out = await decideIncident(groupId, confirm, note.trim() || undefined);
-      setMsg({ ok: true, text: `${out.status === "CONFIRMED" ? "Confirmed as the same incident" : "Marked as different"}: ${out.decided.join(", ")}. Tickets are never merged.` });
+      setMsg({ ok: true, text: x("{result}: {ids}. Tickets are never merged.", { result: out.status === "CONFIRMED" ? x("Confirmed as the same incident") : x("Marked as different"), ids: out.decided.join(", ") }) });
       setGroup(await getIncident(groupId));
     } catch (err) {
       setMsg({ ok: false, text: errorDetail(err) });
@@ -50,14 +52,14 @@ function GroupBox({ groupId, canDecide }: { groupId: number; canDecide: boolean 
   return (
     <div className="rounded-lg border border-gray-200 p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold">Incident group #{groupId}</span>
-        {!group && <button type="button" className="btn-secondary btn-sm" onClick={() => void open()} disabled={busy}>Show group</button>}
+        <span className="font-semibold">{x("Incident group #{id}", { id: groupId })}</span>
+        {!group && <button type="button" className="btn-secondary btn-sm" onClick={() => void open()} disabled={busy}>{x("Show group")}</button>}
       </div>
-      {busy && !group && <Spinner label="Loading group…" />}
+      {busy && !group && <Spinner label={x("Loading group…")} />}
       {group && (
         <div className="mt-2 space-y-2">
-          <p className="text-sm">Status: <strong>{group.status}</strong> · {group.category_id} · {group.taluka ?? "—"} · waiting for decision: {group.pending_suggestions}
-            {group.hidden_members > 0 && ` · ${group.hidden_members} ticket(s) hidden for your role`}</p>
+          <p className="text-sm">{x("Status:")} <strong>{group.status}</strong> · {group.category_id} · {group.taluka ?? "—"} · {x("waiting for decision:")} {group.pending_suggestions}
+            {group.hidden_members > 0 && ` · ${x("{n} ticket(s) hidden for your role", { n: group.hidden_members })}`}</p>
           <ul className="space-y-1">
             {group.members.map((m) => (
               <li key={m.grievance_id} className="flex flex-wrap items-center gap-2 text-sm">
@@ -70,11 +72,11 @@ function GroupBox({ groupId, canDecide }: { groupId: number; canDecide: boolean 
           </ul>
           {canDecide && group.pending_suggestions > 0 && (
             <div className="space-y-2">
-              <label htmlFor={`note-${groupId}`} className="field-label text-sm">Note (optional)</label>
+              <label htmlFor={`note-${groupId}`} className="field-label text-sm">{x("Note (optional)")}</label>
               <input id={`note-${groupId}`} className="field" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
               <div className="flex flex-wrap gap-2">
-                <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={() => void decide(true)}>Same incident</button>
-                <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => void decide(false)}>Not the same</button>
+                <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={() => void decide(true)}>{x("Same incident")}</button>
+                <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => void decide(false)}>{x("Not the same")}</button>
               </div>
             </div>
           )}
@@ -86,14 +88,15 @@ function GroupBox({ groupId, canDecide }: { groupId: number; canDecide: boolean 
 }
 
 export default function DuplicatePanel({ g, canDecide }: { g: StaffView; canDecide: boolean }) {
+  const { x } = useStaffText();
   const load = useLoad(() => getDuplicates(g.grievance_id), `${g.grievance_id}:${g.version}`);
   return (
     <section className="card space-y-3" aria-labelledby={`dup-${g.grievance_id}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id={`dup-${g.grievance_id}`} className="text-lg font-bold">Possible duplicates</h2>
-        <AiLabel text="AI-suggested, officer decides" />
+        <h2 id={`dup-${g.grievance_id}`} className="text-lg font-bold">{x("Possible duplicates")}</h2>
+        <AiLabel text={x("AI-suggested, officer decides")} />
       </div>
-      {load.loading && !load.data && <Spinner label="Loading…" />}
+      {load.loading && !load.data && <Spinner label={x("Loading…")} />}
       {load.error && !load.data ? <ErrorBox message={errorDetail(load.error)} onRetry={load.reload} /> : null}
       {load.data && (
         <>
@@ -106,13 +109,13 @@ export default function DuplicatePanel({ g, canDecide }: { g: StaffView; canDeci
                 return (
                   <li key={`${id}-${i}`} className="text-sm">
                     {id ? <Link href={`/complaints/${id}`} className="font-mono text-brand-700 underline">{id}</Link> : "—"}
-                    {sim !== null && <span className="ml-2">similarity {pct(sim)}</span>}
+                    {sim !== null && <span className="ml-2">{x("similarity {p}", { p: pct(sim) })}</span>}
                     {band && <span className="ml-2 rounded bg-gray-100 px-1 text-xs">{band}</span>}
                   </li>
                 );
               })}
             </ul>
-          ) : <p className="text-sm text-muted">No duplicate candidates.</p>}
+          ) : <p className="text-sm text-muted">{x("No duplicate candidates.")}</p>}
           {load.data.groups.map((gr) => <GroupBox key={gr.group_id} groupId={gr.group_id} canDecide={canDecide} />)}
         </>
       )}

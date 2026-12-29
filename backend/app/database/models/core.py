@@ -45,6 +45,11 @@ class Citizen(Base):
     age: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     gender_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     registered_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    # Sign in: username + password + the account's mobile number (no codes). Password hashed (Argon2).
+    username: Mapped[str | None] = mapped_column(String(40), unique=True, nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    failed_logins: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(TS, nullable=True)
 
 
 class StaffUser(Base):

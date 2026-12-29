@@ -13,7 +13,8 @@ router = APIRouter(prefix="/citizen", tags=["citizen account"])
 
 def _me(c: Citizen) -> CitizenMeOut:
     mobile = encryption.decrypt(c.mobile_enc)
-    return CitizenMeOut(name=encryption.decrypt(c.name_enc) if c.name_enc else "",
+    return CitizenMeOut(username=c.username, email=encryption.decrypt(c.email_enc) if c.email_enc else None,
+                        name=encryption.decrypt(c.name_enc) if c.name_enc else "",
                         mobile=encryption.mask_mobile(mobile),
                         age=c.age, gender=encryption.decrypt(c.gender_enc) if c.gender_enc else None,
                         language=c.preferred_language, registered=c.registered_at is not None,
@@ -31,7 +32,8 @@ async def my_details(db: DbSession, citizen: CitizenClaims):
 @router.patch("/me", response_model=CitizenMeOut)
 async def update_my_details(body: CitizenDetailsIn, db: DbSession, citizen: CitizenClaims):
     try:
-        c = await auth.update_citizen_details(db, citizen["sub"], body.name, body.age, body.gender, body.language)
+        c = await auth.update_citizen_details(db, citizen["sub"], body.name, body.age, body.gender, body.language,
+                                              body.email)
     except auth.AuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return _me(c)

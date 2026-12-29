@@ -23,7 +23,42 @@ MAILPIT = "http://127.0.0.1:8025/ops/mailpit/api/v1"
 SECRETS = ROOT / "secrets"
 COMPOSE = ["docker", "compose", "-f", str(ROOT / "infra/docker/docker-compose.yml"), "--env-file", str(ROOT / ".env")]
 
-client = httpx.Client(base_url=API, verify=False, timeout=20)  # local self-signed cert (Caddy internal CA)
+TEST_PASSWORD = "Test@2026"
+DEFAULT_TEST_MOBILE = "9399000001"
+_CITIZENS: dict[str, str] = {}
+
+
+def citizen_token(mobile: str = DEFAULT_TEST_MOBILE) -> str:
+    """A signed-in test citizen for this mobile (filing a complaint needs an account): sign up once, else log in."""
+    if mobile in _CITIZENS:
+        return _CITIZENS[mobile]
+    with httpx.Client(base_url=API, verify=False, timeout=20) as c:
+        user = f"t{mobile}"
+        r = c.post("/auth/citizen/signup", json={"username": user, "mobile": mobile, "email": f"{user}@example.com",
+                                                 "password": TEST_PASSWORD, "confirm_password": TEST_PASSWORD})
+        if r.status_code == 409:
+            r = c.post("/auth/citizen/login", json={"username": user, "password": TEST_PASSWORD, "mobile": mobile})
+        assert r.status_code in (200, 201), r.text
+    _CITIZENS[mobile] = r.json()["access_token"]
+    return _CITIZENS[mobile]
+
+
+def _as_citizen(request: httpx.Request) -> None:
+    """Test-only: complaints are filed by a signed-in citizen. Adds that citizen's token to complaint requests that
+    carry no login of their own (the account is the one for the body's mobile number)."""
+    path = request.url.path
+    filing = path.endswith("/api/v1/grievances") or path.endswith("/grievances/draft") or path.endswith("/confirm")
+    if request.method != "POST" or not filing or "/auth/" in path or "authorization" in request.headers:
+        return
+    try:
+        mobile = json.loads(request.content or b"{}").get("mobile") or DEFAULT_TEST_MOBILE
+    except ValueError:
+        mobile = DEFAULT_TEST_MOBILE
+    request.headers["Authorization"] = f"Bearer {citizen_token(str(mobile))}"
+
+
+# local self-signed cert (Caddy internal CA)
+client = httpx.Client(base_url=API, verify=False, timeout=20, event_hooks={"request": [_as_citizen]})
 
 
 def creds() -> dict[str, str]:
@@ -55,6 +90,8 @@ def _fresh_login(username: str) -> str:
     r = client.post("/auth/login", json={"username": username, "password": creds()[username]})
     assert r.status_code == 200, r.text
     step = r.json()
+    if step["next_step"] == "done":  # 2-step code switched off (STAFF_2FA_REQUIRED=false)
+        return step["access_token"]
     store = totp_store()
     if step["next_step"] == "enroll":
         secret = client.post("/auth/totp/setup", json={"step_token": step["step_token"]}).json()["secret"]
@@ -100,14 +137,15 @@ def latest_body(to_suffix: str, subject_word: str, timeout: float = 10) -> str:
 
 def new_complaint(**over) -> dict:
     mobile = over.pop("mobile", f"98{uuid.uuid4().int % 10**8:08d}")
-    body = {"name": "Test Citizen", "mobile": mobile, "language": "en", "channel": "TEXT",
+    email = over.pop("email", f"c{uuid.uuid4().hex[:10]}@example.com")  # own inbox per complaint (local Mailpit)
+    body = {"name": "Test Citizen", "mobile": mobile, "email": email, "language": "en", "channel": "TEXT",
             "complaint_text": "Garbage has not been collected in our street for a week.",
             "category_id": "C006", "taluka": "Nanded", "locality": "Test Nagar", "severity": 2, "urgency": 3,
             "people_affected": 25, "confidence": 0.91, "consent": True, **over}
     r = client.post("/grievances", json=body, headers={"Idempotency-Key": uuid.uuid4().hex})
     assert r.status_code == 201, r.text
     assert r.json()["status"] == "SUBMITTED"  # saved at once; the agents route it from the priority queue
-    return {**r.json(), "status": wait_processed(r.json()["grievance_id"]), "mobile": mobile}
+    return {**r.json(), "status": wait_processed(r.json()["grievance_id"]), "mobile": mobile, "email": email}
 
 
 def wait_processed(gid: str, timeout: float = 90) -> str:
@@ -133,10 +171,10 @@ def test_ticket_ids_follow_dataset_format():
     assert int(c["grievance_id"][4:]) > 800  # never clashes with history GRV-00001..00800
 
 
-def test_routine_routed_receipt_sms_sent_with_tracking_link():
+def test_routine_routed_receipt_email_sent_with_tracking_link():
     c = new_complaint()
     assert c["status"] == "ASSIGNED"  # routed by OPA, then auto-assigned to the duty officer by the Action agent
-    body = latest_body(c["mobile"][-4:] + "@sms.mock", "receipt")
+    body = latest_body(c["email"], "received")
     assert c["grievance_id"] in body and "/t/" in body
     token = body.split("/t/")[1].split()[0]
     view = client.get(f"/status/track/{token}").json()
@@ -147,7 +185,7 @@ def test_idempotency_double_click_creates_one_ticket():
     key = uuid.uuid4().hex
     body = {"name": "Twice", "mobile": f"97{uuid.uuid4().int % 10**8:08d}", "language": "en",
             "complaint_text": "Street light broken here.",
-            "category_id": "C009", "confidence": 0.9, "consent": True}
+            "category_id": "C009", "confidence": 0.9, "consent": True, "email": "citizen.test@example.com"}
     a = client.post("/grievances", json=body, headers={"Idempotency-Key": key}).json()
     b = client.post("/grievances", json=body, headers={"Idempotency-Key": key}).json()
     assert a["grievance_id"] == b["grievance_id"]
@@ -159,8 +197,10 @@ def test_consent_required_and_bad_category_refused():
     base = {"name": "X Y", "mobile": f"96{uuid.uuid4().int % 10**8:08d}", "complaint_text": "Something is broken.",
             "category_id": "C001"}
     assert client.post("/grievances", json={**base, "consent": False}).status_code == 422
-    assert client.post("/grievances", json={**base, "consent": True, "category_id": "C999"}).status_code == 422
-    assert client.post("/grievances", json={**base, "consent": True, "evil": 1}).status_code == 422
+    assert client.post("/grievances", json={**base, "consent": True, "email": "citizen.test@example.com",
+                                            "category_id": "C999"}).status_code == 422
+    assert client.post("/grievances", json={**base, "consent": True, "email": "citizen.test@example.com",
+                                            "evil": 1}).status_code == 422
 
 
 def test_sensitive_goes_to_human_review_and_officers_cannot_see_it():
@@ -177,7 +217,7 @@ def test_sensitive_goes_to_human_review_and_officers_cannot_see_it():
 def test_full_lifecycle_officer_resolves_citizen_disputes_then_confirms():
     c = new_complaint(category_id="C004", complaint_text="Water supply has been irregular for two weeks now.")
     gid = c["grievance_id"]
-    token = latest_body(c["mobile"][-4:] + "@sms.mock", "receipt").split("/t/")[1].split()[0]
+    token = latest_body(c["email"], "received").split("/t/")[1].split()[0]
     water = login("officer.water")
     me = client.get("/auth/me", headers=h(water)).json()
     assert c["status"] == "ASSIGNED"  # the Action agent already assigned it to the water duty officer
@@ -223,34 +263,50 @@ def test_admin_sees_no_content():
     assert v["view_level"] == "TICKET_ONLY" and "complaint_text" not in v
 
 
-def test_citizen_mobile_otp_shows_my_complaints():
-    c = new_complaint()
-    assert client.post("/auth/citizen/otp/request", json={"mobile": c["mobile"]}).status_code == 202
-    code = re.search(r"\b(\d{6})\b", latest_body(c["mobile"][-4:] + "@sms.mock", "otp")).group(1)
-    r = client.post("/auth/citizen/otp/verify", json={"mobile": c["mobile"], "code": code})
-    assert r.status_code == 200
-    mine = client.get("/grievances/mine", headers=h(r.json()["access_token"])).json()
-    assert c["grievance_id"] in [g["grievance_id"] for g in mine]
-    # the same code cannot be used twice
-    assert client.post("/auth/citizen/otp/verify", json={"mobile": c["mobile"], "code": code}).status_code == 401
+def test_status_changes_are_emailed_to_the_citizen():
+    c = new_complaint(category_id="C004", complaint_text="Water supply has been irregular for two weeks now.")
+    assert c["status"] == "ASSIGNED"
+    assert c["grievance_id"] in latest_body(c["email"], "status update")  # "assigned to an officer"
+    water = login("officer.water")
+    r = client.patch(f"/grievances/{c['grievance_id']}/status", json={"to_status": "IN_PROGRESS", "reason": "Started"},
+                     headers=h(water))
+    assert r.status_code == 200, r.text
+    end, texts = time.time() + 15, []
+    while time.time() < end and not any("in progress" in x for x in texts):
+        texts = [httpx.get(f"{MAILPIT}/message/{m['id']}").json()["Text"]
+                 for m in mailpit_messages(c["email"], 0) if "status update" in m["subject"]]
+        time.sleep(0.5)
+    assert any("in progress" in x and "/citizen" in x for x in texts), texts
 
 
-def test_unknown_mobile_gets_same_answer():
-    """Known and new numbers get the same answer (a new number now gets a code too: it can sign up)."""
-    c = new_complaint()
-    known = client.post("/auth/citizen/otp/request", json={"mobile": c["mobile"]})
-    new = client.post("/auth/citizen/otp/request", json={"mobile": f"97{uuid.uuid4().int % 10**8:08d}"})
-    assert known.status_code == new.status_code == 202 and known.json() == new.json()
+def test_complaint_without_an_account_is_refused():
+    with httpx.Client(base_url=API, verify=False, timeout=20) as anonymous:  # no citizen login
+        body = {"name": "Test Citizen", "mobile": "9876500012", "email": "x@example.com", "language": "en",
+                "channel": "TEXT", "complaint_text": "Garbage has not been collected in our street for a week.",
+                "category_id": "C006", "consent": True}
+        r = anonymous.post("/grievances", json=body, headers={"Idempotency-Key": uuid.uuid4().hex})
+        assert r.status_code == 401
+        assert anonymous.post("/grievances/draft", json={"text": "Water is not coming since 3 days",
+                                                         "language": "en"}).status_code == 401
 
 
-def test_otp_locks_after_5_wrong_codes():
-    c = new_complaint()
-    client.post("/auth/citizen/otp/request", json={"mobile": c["mobile"]})
-    code = re.search(r"\b(\d{6})\b", latest_body(c["mobile"][-4:] + "@sms.mock", "otp")).group(1)
-    wrong = f"{(int(code) + 1) % 1_000_000:06d}"
-    for _ in range(5):
-        client.post("/auth/citizen/otp/verify", json={"mobile": c["mobile"], "code": wrong})
-    assert client.post("/auth/citizen/otp/verify", json={"mobile": c["mobile"], "code": code}).status_code == 401
+def test_complaint_uses_the_accounts_own_mobile():
+    mine = f"93{uuid.uuid4().int % 10**8:08d}"
+    token = citizen_token(mine)
+    body = {"name": "Test Citizen", "mobile": "9000000999", "email": "x@example.com", "language": "en",
+            "channel": "TEXT", "complaint_text": "Garbage has not been collected in our street for a week.",
+            "category_id": "C006", "consent": True}
+    r = client.post("/grievances", json=body, headers={**h(token), "Idempotency-Key": uuid.uuid4().hex})
+    assert r.status_code == 201, r.text
+    mine_list = client.get("/grievances/mine", headers=h(token)).json()
+    assert r.json()["grievance_id"] in [g["grievance_id"] for g in mine_list]  # filed under the account's number
+
+
+def test_complaint_without_email_is_refused():
+    body = {"name": "Test Citizen", "mobile": "9876500011", "language": "en", "channel": "TEXT",
+            "complaint_text": "Garbage has not been collected in our street for a week.", "category_id": "C006",
+            "consent": True}
+    assert client.post("/grievances", json=body, headers={"Idempotency-Key": uuid.uuid4().hex}).status_code == 422
 
 
 def test_staff_endpoints_need_login_and_bad_tokens_fail():
@@ -263,9 +319,12 @@ def test_staff_endpoints_need_login_and_bad_tokens_fail():
 def test_refresh_rotation_and_reuse_detection():
     c2 = httpx.Client(base_url=API, verify=False)
     pw = creds()["officer.pwd"]
-    step = c2.post("/auth/login", json={"username": "officer.pwd", "password": pw}).json()
+    r = c2.post("/auth/login", json={"username": "officer.pwd", "password": pw})
+    step = r.json()
     store = totp_store()
-    if step["next_step"] == "enroll":
+    if step["next_step"] == "done":
+        pass  # 2-step code switched off: already signed in (refresh cookie set)
+    elif step["next_step"] == "enroll":
         secret = c2.post("/auth/totp/setup", json={"step_token": step["step_token"]}).json()["secret"]
         store["officer.pwd"] = secret
         (SECRETS / "totp_secrets.json").write_text(json.dumps(store))
@@ -332,5 +391,5 @@ def test_per_mobile_spam_limit():
     for _ in range(5):
         new_complaint(mobile=mobile)
     body = {"name": "Spam", "mobile": mobile, "complaint_text": "Sixth complaint in one hour.", "category_id": "C006",
-            "confidence": 0.9, "consent": True}
+            "confidence": 0.9, "consent": True, "email": "citizen.test@example.com"}
     assert client.post("/grievances", json=body).status_code == 429

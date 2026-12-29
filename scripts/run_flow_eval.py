@@ -23,7 +23,8 @@ def main() -> None:
         t = time.perf_counter()
         d = client.post("/grievances/draft", json={"text": c["text"], "language": c["lang"]}).json()
         t_draft = time.perf_counter() - t
-        body = {"name": "Eval Citizen", "mobile": f"90{uuid.uuid4().int % 10**8:08d}", "consent": True}
+        body = {"name": "Eval Citizen", "mobile": f"90{uuid.uuid4().int % 10**8:08d}", "consent": True,
+                "email": "citizen.test@example.com"}
         if d.get("needs_category_choice"):
             body["category_id"] = c["expected_category"]  # citizen picks from the list
         t = time.perf_counter()

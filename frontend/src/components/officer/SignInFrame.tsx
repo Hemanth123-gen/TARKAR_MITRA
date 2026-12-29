@@ -1,53 +1,74 @@
 "use client";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { boxOf, pathOf, useMapData } from "@/components/maps/geo";
 import Logo from "@/components/shared/Logo";
+import { STAFF_LANGS, useStaffText } from "@/lib/staff-text";
 
 export type SignInAs = "officer" | "admin";
-const TEXT: Record<SignInAs, string> = {
-  officer: "See only the complaints of your department.",
-  admin: "Compare all talukas and departments.",
-};
-const SHADES: Record<SignInAs, string[]> = {
-  officer: ["#14494b", "#1b6e6b", "#2c8581", "#c99a35"],
-  admin: ["#7a1a49", "#a11d57", "#c44577", "#c99a35"],
+
+const COPY: Record<SignInAs, { title: string; lead: string; other: { href: string; label: string } }> = {
+  officer: { title: "Officer sign in", lead: "Serve the people of Nanded district.", other: { href: "/admin", label: "Administrator sign in" } },
+  admin: { title: "Administrator sign in", lead: "Work for the whole district.", other: { href: "/officer", label: "Officer sign in" } },
 };
 
-/** Full-page frame for staff sign-in. The background is the real map of the 16 talukas. */
-export default function SignInFrame({ as, onChange, children }: { as: SignInAs; onChange(a: SignInAs): void; children: ReactNode }) {
-  const { data } = useMapData();
-  const b = data ? boxOf(Object.values(data.tal).flat()) : null;
-  const tab = "flex min-h-14 flex-1 items-center justify-center rounded-xl px-2 font-semibold no-underline";
+/** Principles from the orders and the rule of Chhatrapati Shivaji Maharaj, in our own words (not quotations). */
+const RULES: [string, string][] = [
+  ["The farmer and the citizen come first", "Do not take even a blade of grass from the people without paying. Their work and their property are protected."],
+  ["Every woman is respected and protected", "A complaint about a woman's safety is handled first, in confidence, whoever the accused is."],
+  ["The same justice for the powerful and the poor", "Rank, money or influence never changes how a complaint is decided."],
+  ["Public money is a trust", "No bribe, no favour, no waste. Officers serve for their salary, not for gifts."],
+  ["Act in time, keep the record true", "Answer within the time limit and write down every step honestly."],
+];
+
+/** Staff sign-in page. Photo of the Sahyadri hills from Pratapgad behind; officers also see the rules of service
+ *  next to a 17th-century portrait of Chhatrapati Shivaji Maharaj. Officers green, administrator maroon. */
+export default function SignInFrame({ as, children }: { as: SignInAs; onChange?(a: SignInAs): void; children: ReactNode }) {
+  const c = COPY[as];
+  const { x, lang, setLang } = useStaffText();
   return (
-    <div className={`theme-${as} relative isolate flex min-h-dvh flex-col overflow-hidden`} style={{ background: "var(--color-brand-800)" }}>
-      {b && (
-        <svg aria-hidden="true" className="absolute -left-10 top-24 -z-10 h-[110%] w-[75%] max-w-5xl opacity-90"
-             viewBox={`${b.x0} ${b.y0} ${b.x1 - b.x0} ${b.y1 - b.y0}`} preserveAspectRatio="xMidYMin slice">
-          {Object.entries(data?.tal ?? {}).map(([n, r], i) => (
-            <path key={n} d={pathOf(r)} fill={SHADES[as][(i * 7) % 4]} stroke="var(--color-brand-800)" strokeWidth="6" />
+    <div className={`theme-${as} signin sg`} lang={lang}>
+      <header className="sg-top">
+        <Link href="/" className="sg-brand"><Logo size={30} light /><span><b>Takrar Mitra</b><small>{x("Nanded District Grievance Cell")}</small></span></Link>
+        <div className="sg-langs" role="radiogroup" aria-label={x("Language")}>
+          {STAFF_LANGS.map((l) => (
+            <button key={l.code} type="button" role="radio" aria-checked={lang === l.code} lang={l.code}
+                    className={lang === l.code ? "on" : ""} onClick={() => setLang(l.code)}>{l.label}</button>
           ))}
-        </svg>
-      )}
-      <header className="px-4 py-4 sm:px-10">
-        <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-lg font-bold text-white no-underline"><Logo size={34} light />Takrar Mitra</Link>
+        </div>
       </header>
-      <main id="main" className="mx-auto grid w-full max-w-7xl flex-1 content-start gap-6 px-4 pb-10 sm:px-10 lg:grid-cols-[1fr_27rem] lg:content-center">
-        <div className="text-white">
-          <h1 className="text-4xl font-semibold sm:text-6xl">Welcome back</h1>
-          <p className="mt-2 max-w-xs text-lg">{TEXT[as]}</p>
-        </div>
-        <div className="space-y-5 rounded-3xl bg-white p-5 sm:p-8">
-          <div role="group" aria-label="Who is signing in?" className="flex gap-2">
-            <Link href="/my-complaints" className={`${tab} bg-saffron-100 text-ink`}>Citizen</Link>
-            <button type="button" aria-pressed={as === "officer"} onClick={() => onChange("officer")}
-                    className={`${tab} ${as === "officer" ? "bg-[#0b3537] text-white" : "bg-[#ddefeb] text-ink"}`}>Officer</button>
-            <button type="button" aria-pressed={as === "admin"} onClick={() => onChange("admin")}
-                    className={`${tab} ${as === "admin" ? "bg-[#5a0f33] text-white" : "bg-[#f8e0e9] text-ink"}`}>Admin</button>
-          </div>
+
+      <main id="main" className={`sg-main${as === "officer" ? "" : " sg-solo"}`}>
+        {as === "officer" && (
+          <section className="sg-rules" aria-labelledby="sg-rules-t">
+            <figure className="sg-portrait">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a fixed, local picture, already web-sized */}
+              <img src="/staff/shivaji.webp" alt="Chhatrapati Shivaji Maharaj, portrait painted in the 17th century" width={900} height={1268} />
+            </figure>
+            <div>
+              <p className="sg-kicker">छत्रपती शिवाजी महाराज</p>
+              <h2 id="sg-rules-t">{x("Rules of service")}</h2>
+              <p className="sg-note">{x("Inspired by the orders and the rule of Chhatrapati Shivaji Maharaj. Summarised in our own words.")}</p>
+              <ol className="sg-list">
+                {RULES.map(([head, body]) => <li key={head}><b>{x(head)}</b><span>{x(body)}</span></li>)}
+              </ol>
+            </div>
+          </section>
+        )}
+
+        <section className="sg-card" aria-labelledby="sg-title">
+          <h1 id="sg-title">{x(c.title)}</h1>
+          <p className="sg-lead">{x(c.lead)}</p>
           {children}
-        </div>
+          <p className="signin-switch"><Link href={c.other.href}>{x(c.other.label)}</Link></p>
+        </section>
       </main>
+
+      <footer className="sg-credit">
+        {x("Pictures")}: Pratapgad — Rohanguj2; Shivneri fort (dashboard) — Swayamjeet201;{" "}
+        <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener">CC BY-SA 4.0</a>
+        {as === "officer" && <> · Chhatrapati Shivaji Maharaj, 17th-century portrait — British Museum, public domain</>}
+        {" "}· <a href="https://commons.wikimedia.org/" rel="noopener">Wikimedia Commons</a>
+      </footer>
     </div>
   );
 }

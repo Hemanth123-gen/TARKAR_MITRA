@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Staff sign in", robots: { index: fal
 export default function LoginPage() {
   return (
     <Suspense>
-      <StaffLogin />
+      <StaffLogin portal="officer" />
     </Suspense>
   );
 }

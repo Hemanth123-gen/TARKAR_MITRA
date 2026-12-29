@@ -37,7 +37,7 @@ for rnd in range(ROUNDS):
         row.update(ai=d.get("ai_available"), category=d.get("category_id"),
                    others=[o["category_id"] for o in d.get("other_issues", [])])
         body = {"name": "Smoke Test (not a real citizen)", "mobile": f"9{secrets.randbelow(10**9):09d}",
-                "consent": True}
+                "consent": True, "email": "citizen.test@example.com"}
         if d.get("needs_category_choice"):
             body["category_id"] = d["category_id"]
         t = time.perf_counter()

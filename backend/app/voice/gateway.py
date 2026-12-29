@@ -113,6 +113,12 @@ class TurnDetector:
                     return self._close(audio, "smart_turn")
         return None
 
+    def reset(self) -> None:
+        """Forget the sound so far (it was the officer's own voice coming back through the speaker)."""
+        self.speaking, self._turn, self._pre = False, [], []
+        self.early_audio = None
+        self._speech_run, self._silence_ms, self._checked = 0, 0, set()
+
     def force_end(self) -> Turn | None:
         """The citizen pressed 'done speaking'."""
         if not self._turn:

@@ -2,7 +2,8 @@
 import { useState } from "react";
 import NandedMap from "@/components/maps/NandedMap";
 import Tile from "@/components/staff/Tile";
-import { deadlineOf, isOpen, plural } from "@/lib/work";
+import { useStaffText } from "@/lib/staff-text";
+import { deadlineOf, isOpen } from "@/lib/work";
 import type { Bottlenecks, Hotspots, Me, StaffView } from "@/types/api";
 
 const RAMP = ["#fbe9f0", "#f2bfd2", "#e288a9", "#c44577", "#8d1746"];
@@ -12,6 +13,7 @@ export default function DistrictBoard({ me, rows, spots, insight, names, slaDays
   me: Me; rows: StaffView[]; spots: Hotspots | null; insight: Bottlenecks | null; names: Map<string, string>;
   slaDays: Map<string, number>; now: number;
 }) {
+  const { x: tr } = useStaffText();
   const [mode, setMode] = useState<"all" | "risk">("all");
   const [taluka, setTaluka] = useState<string | null>(null);
   const [all, setAll] = useState(false);
@@ -49,41 +51,41 @@ export default function DistrictBoard({ me, rows, spots, insight, names, slaDays
   return (
     <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile value={total} tone="white" label={partial ? "open (500 most urgent shown)"
-          : sensitive ? `open in the district (+${sensitive} sensitive, counted separately)` : "open in the district"} />
-        <Tile value={lateNow} label="late now" tone="red" />
-        <Tile value={dueSoon} label="due soon" tone="yellow" />
-        <Tile value={depts.filter((d) => d.late).length} label={`of ${depts.length} departments have late work`} tone="wine" />
+        <Tile value={total} tone="white" label={partial ? tr("open (500 most urgent shown)")
+          : sensitive ? tr("open in the district (+{n} sensitive, counted separately)", { n: sensitive }) : tr("open in the district")} />
+        <Tile value={lateNow} label={tr("late now")} tone="red" />
+        <Tile value={dueSoon} label={tr("due soon")} tone="yellow" />
+        <Tile value={depts.filter((d) => d.late).length} label={tr("of {n} departments have late work", { n: depts.length })} tone="wine" />
       </div>
       <section className="card space-y-4" aria-labelledby="cmp-t">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div><h2 id="cmp-t" className="text-2xl font-semibold sm:text-3xl">Compare the 16 talukas</h2>
-            <p className="text-muted">Darker colour means more open complaints. Press a taluka or zoom in.</p></div>
+          <div><h2 id="cmp-t" className="text-2xl font-semibold sm:text-3xl">{tr("Compare the 16 talukas")}</h2>
+            <p className="text-muted">{tr("Darker colour means more open complaints. Press a taluka or zoom in.")}</p></div>
           <div className="flex gap-2">
             {(["all", "risk"] as const).map((k) => (
               <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)}
                       className={`min-h-11 cursor-pointer rounded-xl border px-4 text-sm font-semibold ${mode === k ? "border-ink bg-ink text-white" : "border-gray-400 bg-white"}`}>
-                {k === "all" ? "All open" : "Late or due soon"}</button>
+                {tr(k === "all" ? "All open" : "Late or due soon")}</button>
             ))}
           </div>
         </div>
-        {!spots ? <p>The map numbers are not available right now.</p> : (
+        {!spots ? <p>{tr("The map numbers are not available right now.")}</p> : (
           <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
-            <NandedMap tone="admin" label="Map comparing the 16 talukas of Nanded district" fill={fill} value={(t) => (at.has(t) || !hides ? count(t) : "–")} selected={taluka} onSelect={setTaluka}
-                       resetText="Show whole district" legend={<>Fewer<span className="flex">{RAMP.map((c) => <i key={c} className="h-3.5 w-6" style={{ background: c }} />)}</span>More</>} />
+            <NandedMap tone="admin" label={tr("Map comparing the 16 talukas of Nanded district")} fill={fill} value={(t) => (at.has(t) || !hides ? count(t) : "–")} selected={taluka} onSelect={setTaluka}
+                       resetText={tr("Show whole district")} legend={<>{tr("Fewer")}<span className="flex">{RAMP.map((c) => <i key={c} className="h-3.5 w-6" style={{ background: c }} />)}</span>{tr("More")}</>} />
             <div className="space-y-2 rounded-3xl bg-brand-100 p-4 lg:max-h-[600px] lg:overflow-y-auto" aria-live="polite">
               {taluka ? (
                 <>
                   <h3 className="text-2xl font-semibold">{taluka}</h3>
-                  {!s ? <p>No problem here has enough open complaints to show.</p> : (
+                  {!s ? <p>{tr("No problem here has enough open complaints to show.")}</p> : (
                     <>
-                      {!hides && <p>{s.open === average ? "Same as the average taluka" : `${Math.abs(s.open - average)} ${s.open > average ? "more" : "fewer"} than the average taluka`}</p>}
+                      {!hides && <p>{s.open === average ? tr("Same as the average taluka") : tr(s.open > average ? "{n} more than the average taluka" : "{n} fewer than the average taluka", { n: Math.abs(s.open - average) })}</p>}
                       <dl className="grid grid-cols-3 gap-2 text-center">
                         {([["open", s.open], ["late", s.late], ["due soon", s.near_deadline]] as const).map(([k, n]) => (
-                          <div key={k} className="flex flex-col-reverse rounded-xl bg-white p-2"><dt className="text-sm">{k}</dt><dd className="text-2xl font-semibold">{n}</dd></div>
+                          <div key={k} className="flex flex-col-reverse rounded-xl bg-white p-2"><dt className="text-sm">{tr(k)}</dt><dd className="text-2xl font-semibold">{n}</dd></div>
                         ))}
                       </dl>
-                      <h4 className="pt-2 font-semibold">Most common problems</h4>
+                      <h4 className="pt-2 font-semibold">{tr("Most common problems")}</h4>
                       <ul className="space-y-2">{s.top_problems.map((p) => (
                         <li key={p.problem} className="flex justify-between gap-3 rounded-xl bg-white p-3"><span>{p.problem}</span><b>{p.open}</b></li>))}</ul>
                     </>
@@ -91,8 +93,8 @@ export default function DistrictBoard({ me, rows, spots, insight, names, slaDays
                 </>
               ) : (
                 <>
-                  <h3 className="text-2xl font-semibold">{mode === "all" ? "All open complaints" : "Late or due soon"}</h3>
-                  {ranked.length === 0 && <p>Nothing to show yet.</p>}
+                  <h3 className="text-2xl font-semibold">{tr(mode === "all" ? "All open complaints" : "Late or due soon")}</h3>
+                  {ranked.length === 0 && <p>{tr("Nothing to show yet.")}</p>}
                   <ol>{ranked.map((t, i) => (
                     <li key={t}><button type="button" onClick={() => setTaluka(t)} className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-2 text-left hover:bg-white">
                       <span className="w-5 text-sm text-muted">{i + 1}</span>
@@ -103,23 +105,23 @@ export default function DistrictBoard({ me, rows, spots, insight, names, slaDays
             </div>
           </div>
         )}
-        <p className="text-sm">The map shows {onMap} of {total} open complaints. Sensitive complaints are never on the map.{hides ? " A problem with fewer than 3 complaints in one taluka is also left out, so no person can be found. The sign – means the numbers there are too small to show." : ""}</p>
+        <p className="text-sm">{tr("The map shows {a} of {b} open complaints. Sensitive complaints are never on the map.", { a: onMap, b: total })}{hides ? ` ${tr("A problem with fewer than 3 complaints in one taluka is also left out, so no person can be found. The sign – means the numbers there are too small to show.")}` : ""}</p>
       </section>
       <section className="card" aria-labelledby="dep-t">
-        <h2 id="dep-t" className="text-2xl font-semibold sm:text-3xl">Compare the departments</h2>
-        <p className="text-muted">The department with the most late work is at the top. Sensitive complaints are not counted here.
-          {partial ? " Counted from the 500 most urgent tickets." : ""}</p>
+        <h2 id="dep-t" className="text-2xl font-semibold sm:text-3xl">{tr("Compare the departments")}</h2>
+        <p className="text-muted">{tr("The department with the most late work is at the top. Sensitive complaints are not counted here.")}
+          {partial ? ` ${tr("Counted from the 500 most urgent tickets.")}` : ""}</p>
         <table className="mt-4 w-full text-left text-sm">
-          <thead className="text-muted"><tr><th scope="col" className="py-2">Department</th><th scope="col" className="hidden sm:table-cell">Open work</th>
-            <th scope="col" className="px-2">Open</th><th scope="col" className="px-2">Late</th><th scope="col" className="px-2">Due soon</th></tr></thead>
+          <thead className="text-muted"><tr><th scope="col" className="py-2">{tr("Department")}</th><th scope="col" className="hidden sm:table-cell">{tr("Open work")}</th>
+            <th scope="col" className="px-2">{tr("Open")}</th><th scope="col" className="px-2">{tr("Late")}</th><th scope="col" className="px-2">{tr("Due soon")}</th></tr></thead>
           <tbody>{(all ? depts : depts.slice(0, 8)).map((d) => (
             <tr key={d.id} className="border-t border-gray-200"><th scope="row" className="py-3 text-base">{names.get(d.id) ?? d.id}
               {d.cause && <span className="block text-sm font-normal text-muted">{d.cause}</span>}</th>
-              <td className="hidden w-2/5 sm:table-cell"><span className="flex h-4 gap-0.5 overflow-hidden rounded" style={{ width: `${(d.n / most) * 100}%` }} title={plural(d.n, "complaint", "complaints")}>
+              <td className="hidden w-2/5 sm:table-cell"><span className="flex h-4 gap-0.5 overflow-hidden rounded" style={{ width: `${(d.n / most) * 100}%` }} title={tr(d.n === 1 ? "1 complaint" : "{n} complaints", { n: d.n })}>
                 <i style={{ flex: d.late, background: "#d8432f" }} /><i style={{ flex: d.soon, background: "#f3b63f" }} /><i style={{ flex: d.n - d.late - d.soon, background: "#e9b9cb" }} /></span></td>
               <td className="px-2">{d.n}</td><td className={`px-2 ${d.late ? "font-bold text-red-700" : ""}`}>{d.late}</td><td className="px-2">{d.soon}</td></tr>))}</tbody>
         </table>
-        {!all && depts.length > 8 && <button type="button" className="btn mt-3 w-full bg-brand-50" onClick={() => setAll(true)}>Show all {depts.length} departments</button>}
+        {!all && depts.length > 8 && <button type="button" className="btn mt-3 w-full bg-brand-50" onClick={() => setAll(true)}>{tr("Show all {n} departments", { n: depts.length })}</button>}
       </section>
     </>
   );
