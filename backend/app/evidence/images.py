@@ -45,10 +45,12 @@ def load(data: bytes) -> Image.Image:
     if len(data) > MAX_BYTES:
         raise BadImage(f"The photo is larger than {MAX_BYTES // (1024 * 1024)} MB.")
     try:
-        with Image.open(io.BytesIO(data)) as probe:
+        # formats=: only these decoders ever run (no TIFF, so no mode-I images: CVE-2026-137940 is unreachable;
+        # ImageMath is never used either)
+        with Image.open(io.BytesIO(data), formats=sorted(FORMATS)) as probe:
             fmt = probe.format
             probe.verify()  # structure check without decoding everything
-        img = Image.open(io.BytesIO(data))
+        img = Image.open(io.BytesIO(data), formats=sorted(FORMATS))
         img.load()
     except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError, ValueError) as exc:
         raise BadImage("This is not a readable photo (JPEG, PNG or WebP).") from exc
