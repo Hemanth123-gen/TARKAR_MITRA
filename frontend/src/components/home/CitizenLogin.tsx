@@ -11,7 +11,7 @@ export default function CitizenLogin() {
     <section className="login" id="login">
       <div className="w">
         <div className="lt"><h2>{s("lh")}</h2><p>{s("ep")}</p></div>
-        <div className="lc"><OfficerPhoto frame={false} /><OtpForm first onDone={() => router.push("/chat")} /></div>
+        <div className="lc"><OfficerPhoto frame={false} /><OtpForm first onDone={() => router.push("/citizen")} /></div>
       </div>
       <div className="town" aria-hidden="true" />
     </section>

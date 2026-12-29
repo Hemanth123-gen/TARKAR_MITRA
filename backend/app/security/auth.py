@@ -2,8 +2,9 @@
 
 Staff:   password (Argon2id) -> 2-step code (TOTP) -> 15-min EdDSA access token + rotating refresh token.
          5 wrong passwords -> locked 15 minutes. First login must set up the authenticator app.
-Citizen: mobile -> 6-digit OTP (5 min, 5 tries) -> 30-min citizen token to see "my complaints".
-         The answer is the same whether or not the mobile is known (no account guessing).
+Citizen: account optional. Mobile -> 6-digit OTP (5 min, 5 tries) once -> new number: sign up (name, age 18+,
+         gender, language); known number: logged in. Stays logged in on that phone for 30 days (rotating httpOnly
+         cookie, absolute end) with 30-min citizen tokens. Every valid number gets a code (no account guessing).
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.core.clock import utc_now
 from app.core.unit_of_work import UnitOfWork
-from app.database.models import Citizen, OtpChallenge, RefreshToken, StaffUser
+from app.database.models import Citizen, CitizenSession, OtpChallenge, RefreshToken, StaffUser
 from app.security import encryption, otp, passwords, tokens, totp
 
 
@@ -175,13 +176,15 @@ async def logout(db: AsyncSession, raw_token: str) -> None:
 
 
 # ---------------- citizen ----------------
-async def request_citizen_otp(db: AsyncSession, mobile: str) -> tuple[Citizen | None, str | None, str]:
-    """Create a challenge if the mobile is known. Returns (citizen, code, lookup). Caller queues the SMS."""
+GENDERS = ("female", "male", "other", "prefer_not")
+
+
+async def request_citizen_otp(db: AsyncSession, mobile: str) -> tuple[Citizen | None, str, str]:
+    """A code for ANY valid mobile: a known citizen logs in, a new number can sign up.
+    Returns (citizen or None, code, lookup). Caller queues the SMS."""
     normalized = encryption.normalize_mobile(mobile)
     lookup = encryption.lookup_hash(normalized)
     citizen = await db.scalar(select(Citizen).where(Citizen.mobile_lookup == lookup))
-    if citizen is None:
-        return None, None, lookup
     code = otp.new_code()
     # Older unused codes for this mobile stop working.
     await db.execute(update(OtpChallenge).where(OtpChallenge.mobile_lookup == lookup, OtpChallenge.purpose == "LOGIN",
@@ -191,7 +194,20 @@ async def request_citizen_otp(db: AsyncSession, mobile: str) -> tuple[Citizen | 
     return citizen, code, lookup
 
 
-async def verify_citizen_otp(db: AsyncSession, mobile: str, code: str) -> str:
+@dataclass
+class CitizenLogin:
+    """After a correct code: a session for a known citizen, or a short sign-up pass for a new number."""
+    citizen: Citizen | None
+    signup_token: str | None
+    needs_details: bool = False
+
+
+def needs_details(citizen: Citizen) -> bool:
+    """Filed complaints before the account existed: ask age (and gender, language) once."""
+    return citizen.registered_at is None or citizen.age is None
+
+
+async def verify_citizen_otp(db: AsyncSession, mobile: str, code: str) -> CitizenLogin:
     s = get_settings()
     lookup = encryption.lookup_hash(encryption.normalize_mobile(mobile))
     async with UnitOfWork(db) as uow:
@@ -200,19 +216,128 @@ async def verify_citizen_otp(db: AsyncSession, mobile: str, code: str) -> str:
                                        OtpChallenge.consumed_at.is_(None))
             .order_by(OtpChallenge.id.desc()).limit(1).with_for_update()
         )
-        token = None
+        result = None
         if challenge is not None and challenge.expires_at > utc_now() and challenge.attempts < s.otp_max_attempts:
             if otp.codes_match(challenge.code_hash, code, lookup):
                 challenge.consumed_at = utc_now()
                 citizen = await db.scalar(select(Citizen).where(Citizen.mobile_lookup == lookup))
                 if citizen is not None:
-                    token = tokens.issue(str(citizen.id), "citizen", s.citizen_token_minutes)
+                    result = CitizenLogin(citizen, None, needs_details(citizen))
                     await uow.audit(actor_type="CITIZEN", actor_id=str(citizen.id), action="CITIZEN_OTP_VERIFIED",
                                     record_type="citizen", record_id=str(citizen.id), summary="Mobile OTP verified")
+                else:  # the number is proven, but there is no account yet: allow sign-up for 15 minutes
+                    result = CitizenLogin(None, tokens.issue(lookup, "signup", 15))
             else:
                 challenge.attempts += 1
                 if challenge.attempts >= s.otp_max_attempts:
                     challenge.consumed_at = utc_now()  # locked: a new code must be requested
-    if token is None:
+    if result is None:
         raise AuthError("Code is wrong or expired. Request a new code.")
-    return token
+    return result
+
+
+def _clean_details(name: str, age: int, gender: str | None, language: str) -> tuple[str, int, str | None, str]:
+    name = " ".join(name.split())
+    if not 2 <= len(name) <= 80:
+        raise AuthError("Please enter your name.", 422)
+    if not 18 <= age <= 120:
+        raise AuthError("You must be 18 or older. Please ask a parent or guardian to create the account.", 422)
+    if gender is not None and gender not in GENDERS:
+        raise AuthError("Please choose a valid option.", 422)
+    if language not in ("mr", "hi", "en"):
+        raise AuthError("Please choose a valid language.", 422)
+    return name, age, gender, language
+
+
+async def register_citizen(db: AsyncSession, signup_token: str, mobile: str, name: str, age: int,
+                           gender: str | None, language: str) -> Citizen:
+    """Create the account for the number the sign-up pass proved (18+ only). If a complaint created the citizen
+    in the meantime, that record is completed instead (one citizen per mobile, history kept)."""
+    claims = tokens.decode(signup_token, "signup")
+    normalized = encryption.normalize_mobile(mobile)
+    lookup = encryption.lookup_hash(normalized)
+    if claims["sub"] != lookup:
+        raise AuthError("Please verify this mobile number again.")
+    name, age, gender, language = _clean_details(name, age, gender, language)
+    async with UnitOfWork(db) as uow:
+        citizen = await db.scalar(select(Citizen).where(Citizen.mobile_lookup == lookup).with_for_update())
+        if citizen is None:
+            citizen = Citizen(mobile_enc=encryption.encrypt(normalized), mobile_lookup=lookup, name_enc="")
+            db.add(citizen)
+        citizen.name_enc = encryption.encrypt(name)
+        citizen.age, citizen.preferred_language = age, language
+        citizen.gender_enc = encryption.encrypt(gender) if gender else None
+        citizen.registered_at = citizen.registered_at or utc_now()
+        await db.flush()
+        await uow.audit(actor_type="CITIZEN", actor_id=str(citizen.id), action="CITIZEN_REGISTERED",
+                        record_type="citizen", record_id=str(citizen.id), summary="Citizen account created")
+    return citizen
+
+
+async def update_citizen_details(db: AsyncSession, citizen_id: str, name: str, age: int, gender: str | None,
+                                 language: str) -> Citizen:
+    name, age, gender, language = _clean_details(name, age, gender, language)
+    async with UnitOfWork(db) as uow:
+        citizen = await db.get(Citizen, uuid.UUID(citizen_id), with_for_update=True)
+        if citizen is None:
+            raise AuthError()
+        citizen.name_enc = encryption.encrypt(name)
+        citizen.age, citizen.preferred_language = age, language
+        citizen.gender_enc = encryption.encrypt(gender) if gender else None
+        citizen.registered_at = citizen.registered_at or utc_now()
+        await uow.audit(actor_type="CITIZEN", actor_id=str(citizen.id), action="CITIZEN_DETAILS_UPDATED",
+                        record_type="citizen", record_id=str(citizen.id), summary="Citizen updated own details")
+    return citizen
+
+
+@dataclass
+class CitizenSessionPair:
+    access_token: str
+    refresh_token: str
+    expires_in: int
+    refresh_expires_at: datetime
+
+
+async def start_citizen_session(db: AsyncSession, citizen: Citizen, family: uuid.UUID | None = None,
+                                expires_at: datetime | None = None) -> CitizenSessionPair:
+    """30-minute citizen token + a rotating 'stay logged in' token. The end is fixed when the code was entered
+    (rotation keeps it): log in again 30 days later, however often the app is used."""
+    s = get_settings()
+    raw, token_hash = tokens.new_refresh_token()
+    ends = expires_at or utc_now() + timedelta(days=s.citizen_session_days)
+    db.add(CitizenSession(citizen_id=citizen.id, token_hash=token_hash, family_id=family or uuid.uuid4(),
+                          expires_at=ends))
+    return CitizenSessionPair(tokens.issue(str(citizen.id), "citizen", s.citizen_token_minutes), raw,
+                              s.citizen_token_minutes * 60, ends)
+
+
+async def refresh_citizen(db: AsyncSession, raw_token: str) -> CitizenSessionPair:
+    """Rotate; re-using an old token ends every session of that login (theft signal)."""
+    async with UnitOfWork(db) as uow:
+        row = await db.scalar(select(CitizenSession).where(CitizenSession.token_hash == tokens.hash_token(raw_token))
+                              .with_for_update())
+        pair = None
+        if row is not None and row.revoked_at is not None:
+            await db.execute(update(CitizenSession).where(CitizenSession.family_id == row.family_id,
+                                                          CitizenSession.revoked_at.is_(None))
+                             .values(revoked_at=utc_now()))
+            await uow.audit(actor_type="CITIZEN", actor_id=str(row.citizen_id), action="CITIZEN_SESSION_REUSE",
+                            record_type="citizen", record_id=str(row.citizen_id),
+                            summary="Old login token reused; all sessions of that login ended")
+        elif row is not None and row.expires_at > utc_now():
+            citizen = await db.get(Citizen, row.citizen_id)
+            if citizen is not None:
+                row.revoked_at = utc_now()
+                pair = await start_citizen_session(db, citizen, family=row.family_id, expires_at=row.expires_at)
+    if pair is None:
+        raise AuthError("Please log in again.")
+    return pair
+
+
+async def logout_citizen(db: AsyncSession, raw_token: str) -> None:
+    async with UnitOfWork(db):
+        row = await db.scalar(select(CitizenSession).where(CitizenSession.token_hash == tokens.hash_token(raw_token)))
+        if row is not None:  # the whole login ends on this phone (all rotated tokens of it)
+            await db.execute(update(CitizenSession).where(CitizenSession.family_id == row.family_id,
+                                                          CitizenSession.revoked_at.is_(None))
+                             .values(revoked_at=utc_now()))

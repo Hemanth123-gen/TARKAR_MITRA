@@ -7,7 +7,7 @@ import ErrorBox from "@/components/shared/ErrorBox";
 import Spinner from "@/components/shared/Spinner";
 import Icon from "@/components/site/Icon";
 import { useLoad } from "@/hooks/useLoad";
-import { useHasToken } from "@/hooks/useSession";
+import { useCitizen } from "@/hooks/useCitizen";
 import { citizenError } from "@/lib/errors";
 import { STATUS_LABELS } from "@/lib/i18n";
 import { serviceName, useSite } from "@/lib/site-text";
@@ -26,7 +26,8 @@ const TABS = {
 };
 type Tab = keyof typeof TABS;
 
-function List({ newest }: { newest: string | null }) {
+/** The citizen's complaints with tabs and details (also the dashboard's My complaints page). */
+export function ComplaintList({ newest }: { newest: string | null }) {
   const { s, t, lang } = useSite();
   const { data, error, reload } = useLoad(myGrievances, newest ?? "");
   const [tab, setTab] = useState<Tab>("tA");
@@ -87,15 +88,15 @@ function List({ newest }: { newest: string | null }) {
 
 /** Every complaint of this citizen: status and details only (after the SMS code). */
 export default function MyComplaints({ newest = null, main = false }: { newest?: string | null; main?: boolean }) {
-  const { s } = useSite();
-  const loggedIn = useHasToken("citizen");
+  const { s, t } = useSite();
+  const citizen = useCitizen().status; // restored from the 30-day cookie after a reload
   const Title = main ? "h1" : "h2";
   return (
     <section className="mine" id="mine">
       <div className="w">
         <Title>{s("nMine")}</Title>
         <p className="lead">{s("mineP")}</p>
-        {loggedIn ? <List newest={newest} /> : <OtpForm solo />}
+        {citizen === "ready" ? <ComplaintList newest={newest} /> : citizen === "anon" ? <OtpForm solo /> : <Spinner label={t.loading} />}
       </div>
     </section>
   );

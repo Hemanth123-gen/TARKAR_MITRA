@@ -41,6 +41,10 @@ class Citizen(Base):
     preferred_language: Mapped[str] = mapped_column(String(5), default="mr")
     created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
     district_id: Mapped[str] = mapped_column(String(32), default=DEFAULT_DISTRICT_ID)
+    # Citizen account (optional): set when the citizen signs up (18+ only). Gender is stored encrypted.
+    age: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    gender_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    registered_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
 
 
 class StaffUser(Base):
@@ -173,6 +177,20 @@ class RefreshToken(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     staff_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("staff_users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    family_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)  # reuse detection
+    expires_at: Mapped[datetime] = mapped_column(TS)
+    revoked_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class CitizenSession(Base):
+    """A citizen stays logged in on one phone: rotating token, absolute end 30 days after the code was entered."""
+
+    __tablename__ = "citizen_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    citizen_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("citizens.id"), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     family_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)  # reuse detection
     expires_at: Mapped[datetime] = mapped_column(TS)

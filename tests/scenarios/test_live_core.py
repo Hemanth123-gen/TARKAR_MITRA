@@ -236,8 +236,11 @@ def test_citizen_mobile_otp_shows_my_complaints():
 
 
 def test_unknown_mobile_gets_same_answer():
-    a = client.post("/auth/citizen/otp/request", json={"mobile": "9777700099"})
-    assert a.status_code == 202 and "If this mobile number" in a.json()["message"]
+    """Known and new numbers get the same answer (a new number now gets a code too: it can sign up)."""
+    c = new_complaint()
+    known = client.post("/auth/citizen/otp/request", json={"mobile": c["mobile"]})
+    new = client.post("/auth/citizen/otp/request", json={"mobile": f"97{uuid.uuid4().int % 10**8:08d}"})
+    assert known.status_code == new.status_code == 202 and known.json() == new.json()
 
 
 def test_otp_locks_after_5_wrong_codes():

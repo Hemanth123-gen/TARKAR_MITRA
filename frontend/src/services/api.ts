@@ -10,6 +10,36 @@ import { getToken, setToken, type TokenKind } from "@/lib/session";
 export const API_BASE = "/api/v1";
 /** Sent on window when the server refused the refresh cookie (login over, e.g. the 7-day limit): lib/staff-store signs out. */
 export const STAFF_SESSION_ENDED = "tm:staff-session-ended";
+/** Sent when the citizen's 30-day login is over (refresh refused): lib/citizen-store signs them out. */
+export const CITIZEN_SESSION_ENDED = "tm:citizen-session-ended";
+
+let citizenRefreshing: Promise<boolean> | null = null;
+
+/** New 30-minute citizen token from the httpOnly 'stay logged in' cookie. Single-flight like the staff one. */
+export function refreshCitizenToken(): Promise<boolean> {
+  if (!citizenRefreshing) {
+    citizenRefreshing = (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/auth/citizen/refresh`, {
+          method: "POST", credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store",
+        });
+        if (!res.ok) {
+          setToken("citizen", null);
+          if (res.status === 401) window.dispatchEvent(new Event(CITIZEN_SESSION_ENDED));
+          return false;
+        }
+        const data = (await res.json()) as { access_token: string; expires_in: number };
+        setToken("citizen", data.access_token, data.expires_in);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        setTimeout(() => { citizenRefreshing = null; }, 0);
+      }
+    })();
+  }
+  return citizenRefreshing;
+}
 
 export class ApiError extends Error {
   status: number; // 0 = network error / timeout
@@ -100,7 +130,10 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   if (res.status === 401 && opts.auth === "staff") {
     if (await refreshStaffToken()) res = await rawRequest(path, opts);
   }
-  if (res.status === 401 && opts.auth === "citizen") setToken("citizen", null);
+  if (res.status === 401 && opts.auth === "citizen") {
+    if (await refreshCitizenToken()) res = await rawRequest(path, opts); // 30-minute token ran out: renew quietly
+    else setToken("citizen", null);
+  }
   if (res.status === 204) return undefined as T;
   let data: unknown = null;
   const type = res.headers.get("content-type") ?? "";

@@ -4,11 +4,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import Icon from "@/components/site/Icon";
 import Logo from "@/components/shared/Logo";
-import { useHasToken } from "@/hooks/useSession";
+import { useCitizen } from "@/hooks/useCitizen";
 import { useI18n } from "@/hooks/useI18n";
 import { LANGS } from "@/lib/i18n";
 import { useSite } from "@/lib/site-text";
-import { citizenLogout } from "@/services/auth.service";
+import { signOutCitizen } from "@/lib/citizen-store";
 
 function LanguageMenu() {
   const { lang, setLang } = useI18n();
@@ -50,27 +50,27 @@ export default function SiteHeader() {
   const { s, t } = useSite();
   const home = usePathname() === "/";
   const router = useRouter();
-  const loggedIn = useHasToken("citizen");
+  const loggedIn = useCitizen().status === "ready"; // also after a reload: restored from the 30-day cookie
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
-  const logout = () => { citizenLogout(); router.push("/"); };
+  const logout = async () => { await signOutCitizen(); router.push("/"); };
   return (
     <header className={`hd${open ? " open" : ""}`}>
       <div className="hr w">
         <nav className="l" aria-label={s("menu")} onClick={close}>
           {home ? <><a href="#problem">{s("nNum")}</a><a href="#why">{s("nWhy")}</a><a href="#app">{s("nApp")}</a></>
-            : <><Link href="/chat">{s("off")}</Link><Link href="/my-complaints">{s("nMine")}</Link></>}
+            : <><Link href="/chat">{s("off")}</Link><Link href="/citizen/complaints">{s("nMine")}</Link></>}
           <Link href="/tracking">{t.track}</Link>
           {/* the buttons on the right are hidden on small phones: the menu carries them there */}
-          {loggedIn ? <>{home && <Link className="sm" href="/my-complaints">{s("nMine")}</Link>}<button className="sm" type="button" onClick={logout}>{s("out")}</button></>
+          {loggedIn ? <><Link className="sm" href="/citizen">{s("acc")}</Link><button className="sm" type="button" onClick={() => void logout()}>{s("out")}</button></>
             : <Link className="sm" href="/#login">{s("login")}</Link>}
         </nav>
         <Link className="logo" href="/"><Logo /><span>{s("name")}</span></Link>
         <div className="r">
           <LanguageMenu />
-          {loggedIn && home && <Link className="bt" href="/my-complaints"><Icon name="user" /><span>{s("nMine")}</span></Link>}
+          {loggedIn && <Link className="bt" href="/citizen"><Icon name="user" /><span>{s("acc")}</span></Link>}
           {loggedIn && (
-            <button className={home ? "bt gh" : "bt"} type="button" onClick={logout}><Icon name="out" /><span>{s("out")}</span></button>
+            <button className="bt gh" type="button" onClick={() => void logout()}><Icon name="out" /><span>{s("out")}</span></button>
           )}
           {!loggedIn && <Link className="bt" href="/#login"><Icon name="user" /><span>{s("login")}</span></Link>}
           <button className="mb" type="button" aria-label={s("menu")} aria-expanded={open} onClick={() => setOpen(!open)}><Icon name={open ? "cross" : "menu"} /></button>

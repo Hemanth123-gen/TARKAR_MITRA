@@ -7,6 +7,7 @@ from app.api.v1 import (
     audit,
     auth,
     categories,
+    citizen,
     citizen_email,
     demo,
     departments,
@@ -31,5 +32,5 @@ from app.api.v1 import (
 api_router = APIRouter(prefix="/api/v1")
 for module in (health, auth, categories, departments, search, grievances, status, assignments, disputes,
                duplicates, incidents, audit, trust, worker, alerts, features, demo, webhooks, public, citizen_email,
-               voice, staff, insights, events):
+               voice, staff, insights, events, citizen):
     api_router.include_router(module.router)

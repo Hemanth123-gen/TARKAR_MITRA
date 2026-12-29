@@ -138,6 +138,35 @@ export interface TokenOut {
   expires_in: number;
 }
 
+/** Citizen code check: a known number is logged in; a new number gets a 15-minute sign-up pass. */
+export interface CitizenLoginOut {
+  access_token: string | null;
+  expires_in: number;
+  needs_signup: boolean;
+  signup_token: string | null;
+  needs_details: boolean;
+}
+
+export type Gender = "female" | "male" | "other" | "prefer_not";
+
+export interface CitizenDetails {
+  name: string;
+  age: number;
+  gender: Gender | null;
+  language: "mr" | "hi" | "en";
+}
+
+export interface CitizenMe {
+  name: string;
+  mobile: string; // masked
+  age: number | null;
+  gender: Gender | null;
+  language: string;
+  registered: boolean;
+  needs_details: boolean;
+  full_mobile: string | null;
+}
+
 export interface LoginStep {
   next_step: "totp" | "enroll";
   step_token: string;

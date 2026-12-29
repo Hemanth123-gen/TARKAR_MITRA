@@ -1,5 +1,6 @@
-import MyComplaints from "@/components/citizen/MyComplaints";
+import { redirect } from "next/navigation";
 
+// "My complaints" now lives in the citizen dashboard (old links and bookmarks still work).
 export default function MyComplaintsPage() {
-  return <MyComplaints main />;
+  redirect("/citizen/complaints");
 }

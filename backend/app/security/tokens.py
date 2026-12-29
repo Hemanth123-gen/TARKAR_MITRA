@@ -17,7 +17,7 @@ ALGORITHM = "EdDSA"
 
 # typ values: access (staff), mfa (password ok, waiting for 2-step code),
 #             enroll (password ok, must set up 2-step), citizen (mobile OTP verified)
-TOKEN_TYPES = {"access", "mfa", "enroll", "citizen"}
+TOKEN_TYPES = {"access", "mfa", "enroll", "citizen", "signup"}  # signup: code proved a NEW number, 15 min
 
 
 class TokenError(ValueError):

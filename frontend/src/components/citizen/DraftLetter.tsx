@@ -11,6 +11,7 @@ import { TALUKAS, type Dict } from "@/lib/i18n";
 import { chosenProblem, PROBLEMS } from "@/lib/problems";
 import { citizenMobile } from "@/lib/session";
 import { serviceName, useSite } from "@/lib/site-text";
+import { useCitizen } from "@/hooks/useCitizen";
 import { ApiError } from "@/services/api";
 import { confirmDraft, getCategories } from "@/services/complaint.service";
 import type { Category, Draft, DraftConfirmIn, GrievanceCreated } from "@/types/api";
@@ -51,7 +52,9 @@ export default function DraftLetter({ draft, words, spokenName, onSent, onCancel
   const [taluka, setTaluka] = useState(draft.taluka ?? "");
   const [locality, setLocality] = useState(draft.locality ?? "");
   const [keep, setKeep] = useState<string[]>(draft.other_issues.map((o) => o.category_id));
-  const [name, setName] = useState(spokenName); // said aloud: the citizen can correct it
+  const citizen = useCitizen();
+  // said aloud, or saved in the citizen's account: the citizen can correct it
+  const [name, setName] = useState(() => spokenName || (citizen.status === "ready" ? citizen.me.name : ""));
   const [mobile, setMobile] = useState(() => citizenMobile() ?? "");
   const [email, setEmail] = useState("");
   const [consent, setConsent] = useState(false);

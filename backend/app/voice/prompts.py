@@ -18,6 +18,9 @@ PROMPTS: dict[str, dict[str, str]] = {
         "greet_back": "नमस्कार! कृपया तुमची तक्रार सांगा.",
         "ask_name": "तुमचे नाव काय आहे?",
         "please_wait": "धन्यवाद. तुमची तक्रार तयार करत आहे, कृपया थोडा वेळ थांबा.",
+        "ask_village": "हे तालुक्यातील कोणत्या गावात किंवा प्रभागात आहे?",
+        "ask_taluka": "हे कोणत्या तालुक्यात आहे?",
+        "almost_ready": "आणखी काही सेकंद, तुमचे पत्र जवळजवळ तयार आहे.",
     },
     "hi": {  # review
         "greet": "नमस्ते! अपनी शिकायत बताइए.",
@@ -31,6 +34,9 @@ PROMPTS: dict[str, dict[str, str]] = {
         "greet_back": "नमस्ते! कृपया अपनी शिकायत बताइए.",
         "ask_name": "आपका नाम क्या है?",
         "please_wait": "धन्यवाद. आपकी शिकायत तैयार हो रही है, कृपया थोड़ा इंतज़ार कीजिए.",
+        "ask_village": "उस तालुका में किस गाँव या वार्ड में?",
+        "ask_taluka": "यह किस तालुका में है?",
+        "almost_ready": "बस कुछ सेकंड और, आपका पत्र लगभग तैयार है.",
     },
     "en": {
         "greet": "Namaste! Please tell me your complaint.",
@@ -44,6 +50,9 @@ PROMPTS: dict[str, dict[str, str]] = {
         "greet_back": "Namaste! Please tell me your complaint.",
         "ask_name": "What is your name?",
         "please_wait": "Thank you. I am preparing your complaint, please wait a moment.",
+        "ask_village": "Which village or ward in that taluka?",
+        "ask_taluka": "Which taluka is it in?",
+        "almost_ready": "Just a few more seconds, your letter is almost ready.",
     },
 }
 
