@@ -11,6 +11,8 @@ from app.core import state_machine as sm
 from app.core.unit_of_work import UnitOfWork
 from app.database.models import Grievance, GrievanceStatusHistory
 from app.dependencies import DbSession
+from app.evidence import service as evidence
+from app.linked_tasks import service as linked_tasks
 from app.schemas.grievance import PinLookup, StatusChange
 from app.security import rate_limit
 from app.services import grievance_service as svc
@@ -29,6 +31,17 @@ async def change_status(
     if stored is not None:
         return stored.response_body
     await db.rollback()
+    if body.to_status in ("RESOLVED", "CLOSED"):  # Extension 03: open while a required linked task is not done
+        waiting = await linked_tasks.open_required(db, grievance_id)
+        if waiting:
+            raise HTTPException(status_code=409, detail={
+                "message": f"Task(s) {', '.join(map(str, waiting))} must be finished before the complaint can be "
+                           "marked resolved.", "rules": ["K-TASKS-OPEN"]})
+        # Extension 04: doubtful repair photos must be accepted by a person first (an AI check alone proves nothing)
+        blockers = await evidence.resolve_blockers(db, grievance_id) if body.to_status == "RESOLVED" else []
+        if blockers:
+            raise HTTPException(status_code=409, detail={"message": " ".join(blockers), "rules": ["E-EVIDENCE"]})
+        await db.rollback()
     try:
         result = await sm.transition(db, grievance_id, sm.Status(body.to_status), svc.staff_actor(user),
                                      reason=body.reason, expected_version=body.expected_version)

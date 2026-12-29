@@ -8,6 +8,7 @@ from sqlalchemy import (
     Boolean,
     Computed,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -129,6 +130,22 @@ class Grievance(Base):
     # one complaint about problems for several departments -> main ticket + linked parts (max 2)
     parent_grievance_id: Mapped[str | None] = mapped_column(ForeignKey("grievances.grievance_id"), nullable=True,
                                                             index=True)
+    # Extension 01 (live policy): answers to the intake questions of the active policy, what is still missing or
+    # invalid, the version last applied, review added by a local rule, evidence mode and escalation hours
+    answers: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    missing_fields: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    invalid_fields: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    policy_version_applied: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    review_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    review_reasons: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    evidence_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    escalation_hours: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # Extension 07: who holds the case after an escalation, that level's deadline, and the top-level flag
+    escalated_to: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("staff_users.id"), nullable=True)
+    level_due_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    needs_human: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Extension 02: kinds of instructions found in the complaint text (treated as data, never followed)
+    injection_flags: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
 
     __table_args__ = (
         Index("ix_grievances_embedding", "embedding", postgresql_using="hnsw",
@@ -407,3 +424,184 @@ class VoiceRecording(Base):
     stt_engine: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now(), index=True)
 
+
+
+class PolicyVersion(Base):
+    """Extension 01: one activated policy snapshot (V1 = original dataset). Exactly one is ACTIVE."""
+
+    __tablename__ = "policy_versions"
+
+    version: Mapped[str] = mapped_column(String(10), primary_key=True)
+    status: Mapped[str] = mapped_column(String(12))
+    digest: Mapped[str] = mapped_column(String(64))
+    file_digests: Mapped[dict] = mapped_column(JSONB, default=dict)
+    snapshot: Mapped[dict] = mapped_column(JSONB)
+    summary: Mapped[dict] = mapped_column(JSONB, default=dict)
+    activated_by: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    activated_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class PolicyImportLog(Base):
+    """Extension 01: every import attempt (the version log), including rejected ones with their problems."""
+
+    __tablename__ = "policy_import_log"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    version: Mapped[str] = mapped_column(String(20))
+    digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    outcome: Mapped[str] = mapped_column(String(16))
+    problems: Mapped[list] = mapped_column(JSONB, default=list)
+    summary: Mapped[dict] = mapped_column(JSONB, default=dict)
+    actor: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class GrievancePolicyChange(Base):
+    """Extension 01: what one policy version changed on one open case. Unique per (grievance, version)."""
+
+    __tablename__ = "grievance_policy_changes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    grievance_id: Mapped[str] = mapped_column(ForeignKey("grievances.grievance_id", ondelete="CASCADE"), index=True)
+    version: Mapped[str] = mapped_column(String(10))
+    before: Mapped[dict] = mapped_column(JSONB)
+    after: Mapped[dict] = mapped_column(JSONB)
+    at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("grievance_id", "version", name="uq_grievance_policy_change"),)
+
+
+class EscalationEvent(Base):
+    """Extension 07: one processed escalation trigger (dispute or missed deadline). Unique per (case, trigger)."""
+
+    __tablename__ = "escalation_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    grievance_id: Mapped[str] = mapped_column(ForeignKey("grievances.grievance_id", ondelete="CASCADE"), index=True)
+    trigger_key: Mapped[str] = mapped_column(String(60))
+    trigger: Mapped[str] = mapped_column(String(20))
+    from_level: Mapped[int] = mapped_column(SmallInteger)
+    to_level: Mapped[int] = mapped_column(SmallInteger)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("staff_users.id"), nullable=True)
+    previous_due: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    new_due: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    human_intervention: Mapped[bool] = mapped_column(Boolean, default=False)
+    reason: Mapped[str] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(TS)
+
+    __table_args__ = (UniqueConstraint("grievance_id", "trigger_key", name="uq_escalation_trigger_once"),)
+
+
+class CitizenReminder(Base):
+    """Extension 05: one reminder sent to a silent citizen (unique per case + reminder key: never sent twice)."""
+
+    __tablename__ = "citizen_reminders"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    grievance_id: Mapped[str] = mapped_column(ForeignKey("grievances.grievance_id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # CONFIRM | DETAILS
+    reminder_key: Mapped[str] = mapped_column(String(80))
+    number: Mapped[int] = mapped_column(SmallInteger)
+    sent_at: Mapped[datetime] = mapped_column(TS)
+
+    __table_args__ = (UniqueConstraint("grievance_id", "reminder_key", name="uq_reminder_once"),)
+
+
+class GrievanceTask(Base):
+    """Extension 03: one linked task under a grievance (own department, owner, deadline, status, dependencies)."""
+
+    __tablename__ = "grievance_tasks"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    grievance_id: Mapped[str] = mapped_column(ForeignKey("grievances.grievance_id", ondelete="CASCADE"), index=True)
+    task_no: Mapped[int] = mapped_column(SmallInteger)
+    title: Mapped[str] = mapped_column(String(200))
+    department_id: Mapped[str] = mapped_column(ForeignKey("departments.department_id"), index=True)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("staff_users.id"), nullable=True)
+    due_at: Mapped[datetime] = mapped_column(TS)
+    status: Mapped[str] = mapped_column(String(12), default="OPEN", server_default="OPEN")
+    depends_on: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    required: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    notes: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    progress_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    stopped_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+    done_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+
+    __table_args__ = (UniqueConstraint("grievance_id", "task_no", name="uq_task_number"),)
+
+
+class TaskTransfer(Base):
+    """Extension 03: every transfer of a task, every stopped hand-off loop and every senior assignment."""
+
+    __tablename__ = "task_transfers"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("grievance_tasks.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))  # TRANSFER | LOOP_STOPPED | ASSIGNED
+    from_department: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    to_department: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    actor_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reason: Mapped[str] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(TS)
+
+
+class HotspotReview(Base):
+    """Extension 06: an officer accepted or dismissed the preventive inspection proposed for a recurring hotspot."""
+
+    __tablename__ = "hotspot_reviews"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    hotspot_key: Mapped[str] = mapped_column(String(32), index=True)
+    place: Mapped[str] = mapped_column(Text)
+    problems: Mapped[str] = mapped_column(Text)
+    decision: Mapped[str] = mapped_column(String(10))  # ACCEPTED | DISMISSED
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decided_by: Mapped[str] = mapped_column(String(64))
+    decided_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class EvidencePhoto(Base):
+    """Extension 04: a repair photo. Stored re-encoded (no EXIF / GPS) and encrypted; the time and GPS read from
+    the original are kept as separate fields for the checks."""
+
+    __tablename__ = "evidence_photos"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    grievance_id: Mapped[str] = mapped_column(ForeignKey("grievances.grievance_id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(6))  # BEFORE | AFTER
+    uploaded_by: Mapped[str] = mapped_column(String(64))
+    uploaded_at: Mapped[datetime] = mapped_column(TS)
+    image_enc: Mapped[str] = mapped_column(Text)
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    upload_sha256: Mapped[str] = mapped_column(String(64), index=True)
+    dhash: Mapped[str] = mapped_column(String(16), index=True)
+    crop_hashes: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    tiny: Mapped[str] = mapped_column(String(512), default="", server_default="")
+    taken_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    gps_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gps_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    had_exif: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    unclear: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+
+
+class EvidenceCheck(Base):
+    """Extension 04: one assessment of an AFTER photo and its human review."""
+
+    __tablename__ = "evidence_checks"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    grievance_id: Mapped[str] = mapped_column(ForeignKey("grievances.grievance_id", ondelete="CASCADE"), index=True)
+    after_photo_id: Mapped[int] = mapped_column(ForeignKey("evidence_photos.id", ondelete="CASCADE"))
+    verdict: Mapped[str] = mapped_column(String(12))  # PLAUSIBLE | NEEDS_REVIEW
+    matched: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    suspicious: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    uncertain: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    ai: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    review_status: Mapped[str] = mapped_column(String(14))
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())

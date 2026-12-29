@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from app.config import get_settings
 from app.core.unit_of_work import UnitOfWork
 from app.database.connection import dispose_engine, get_sessionmaker
-from app.database.models import Grievance, StaffUser
+from app.database.models import Department, Grievance, StaffUser
 from app.graph import checkpoints
 from app.security import passwords
 from app.services import confirmation_service as confirmation
@@ -41,10 +41,23 @@ STAFF = [
     ("officer.food", "Food and Civil Supplies Duty Officer (Demo)", "OFFICER", "D015"),
     ("officer.disaster", "Disaster Management Duty Officer (Demo)", "OFFICER", "D019"),
     ("officer.coordination", "District Grievance Coordination Officer (Demo)", "OFFICER", "D020"),
+    # Extension 01: the eight specialist cells added by policy update V2 (D021-D028). Created only once an update
+    # has added the department (seed_staff skips an account whose department does not exist yet).
+    ("officer.roadinspection", "Road Inspection Cell Duty Officer (Demo)", "OFFICER", "D021"),
+    ("officer.waterops", "Water Operations Cell Duty Officer (Demo)", "OFFICER", "D022"),
+    ("officer.sewer", "Sewer Maintenance Cell Duty Officer (Demo)", "OFFICER", "D023"),
+    ("officer.forestry", "Urban Forestry Cell Duty Officer (Demo)", "OFFICER", "D024"),
+    ("officer.accessibility", "Accessibility Cell Duty Officer (Demo)", "OFFICER", "D025"),
+    ("officer.healthinspection", "Health Inspection Cell Duty Officer (Demo)", "OFFICER", "D026"),
+    ("officer.digital", "Digital Services Cell Duty Officer (Demo)", "OFFICER", "D027"),
+    ("officer.traffic", "Traffic Engineering Cell Duty Officer (Demo)", "OFFICER", "D028"),
     # D016 police, D017 women support cell, D018 child protection: every category there is sensitive, and only the
     # sensitive-case officer may open those (OPA A-SENSITIVE-OFFICER-ONLY), so this one account covers all three.
     ("officer.sensitive", "Sensitive-Case Officer (Demo)", "SENSITIVE_OFFICER", None),
     ("supervisor", "District Supervisor (Demo)", "SUPERVISOR", None),
+    # Extension 07: the level above the supervisor (Collector's office). District-wide view like the supervisor;
+    # escalated cases are assigned to this account by escalation.service.LEVEL_OWNER
+    ("senior.officer", "Senior Officer, Collector's office (Demo)", "SUPERVISOR", None),
     ("admin", "System Admin (Demo)", "ADMIN", None),
     ("judge.demo", "Judge Demo Account", "SUPERVISOR", None),
 ]
@@ -81,6 +94,8 @@ async def seed_staff() -> list[tuple[str, str, str]]:
         for username, display, role, dept in STAFF:
             if await db.scalar(select(StaffUser).where(StaffUser.username == username)):
                 continue
+            if dept and not await db.get(Department, dept):
+                continue  # a specialist cell that no policy update has created yet
             pw = _password()
             user = StaffUser(username=username, display_name=display, role=role, department_id=dept,
                              password_hash=passwords.hash_secret(pw), is_active=True, totp_enabled=False,

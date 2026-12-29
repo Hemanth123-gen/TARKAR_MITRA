@@ -21,7 +21,8 @@ const STEP: Record<StatusName, CardData["step"]> = {
 const TABS = {
   tA: () => true,
   tO: (v: PublicView) => v.status !== "CLOSED" && !v.can_confirm_resolution,
-  tY: (v: PublicView) => v.can_confirm_resolution,
+  // "needs your answer": confirm a fix, OR give the details the district's rules ask for (Extension 01)
+  tY: (v: PublicView) => v.can_confirm_resolution || (v.questions?.length ?? 0) > 0,
   tC: (v: PublicView) => v.status === "CLOSED",
 };
 type Tab = keyof typeof TABS;
@@ -74,6 +75,12 @@ export function ComplaintList({ newest }: { newest: string | null }) {
                   <b>{s("isf")}</b>
                   <button type="button" className="bt" disabled={saving === id} onClick={() => void fixed(id)}>{s("yes")}</button>
                   <button type="button" className="bt gh" disabled={saving === id} onClick={() => { setSaidNo(id); setOpen(id); }}>{s("no")}</button>
+                </div>
+              )}
+              {(v.questions?.length ?? 0) > 0 && !on && (
+                <div className="q">
+                  <b>{t.detailsNeeded}</b>
+                  <button type="button" className="bt" onClick={() => { setSaidNo(null); setOpen(id); }}>{t.addDetails}</button>
                 </div>
               )}
               <button type="button" className="more" aria-expanded={on} onClick={() => { setSaidNo(null); setOpen(on ? null : id); }}>{s(on ? "hide" : "details")}<Icon name="chev" /></button>

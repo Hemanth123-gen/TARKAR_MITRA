@@ -13,8 +13,8 @@ LOCK_RULES = {"R-SENSITIVE", "R-IDENTITY-HIDING", "R-UNKNOWN-CATEGORY", "OPA-UNA
 
 
 async def gate(record_id: str, *, gate_no: int, category_id: str, confidence: float | None,
-               danger_words: list[str]) -> AgentResult:
-    d = await policy.route(category_id, confidence, danger_words)
+               danger_words: list[str], taluka: str | None = None) -> AgentResult:
+    d = await policy.route(category_id, confidence, danger_words, taluka)
     lock = bool(LOCK_RULES & set(d.reasons))
     if gate_no == 1:
         outcome = "HUMAN_REVIEW" if lock else "CONTINUE"
@@ -24,7 +24,8 @@ async def gate(record_id: str, *, gate_no: int, category_id: str, confidence: fl
     return AgentResult(
         agent="policy", action=f"POLICY_GATE_{gate_no}_{outcome}", record_type="grievance", record_id=record_id,
         summary=f"Gate {gate_no}: {outcome} ({why}); confidence {confidence}",
-        confidence=confidence, model="opa", rule_ids=list(d.reasons), policy_version=d.policy_version,
+        confidence=confidence, model="opa", rule_ids=list(d.reasons),
+        policy_version=f"{d.policy_version}/{d.extra.get('data_version') or 'V1'}" if d.policy_version else None,
         output={"outcome": outcome, "reasons": list(d.reasons), "department_id": d.extra.get("department_id"),
                 "policy_version": d.policy_version},
     )

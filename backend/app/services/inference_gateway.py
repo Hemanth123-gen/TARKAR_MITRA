@@ -91,6 +91,40 @@ async def generate_json(system: str, user: str, schema: dict) -> LlmAnswer:
     raise InferenceUnavailable("; ".join(errors))
 
 
+async def describe_images(system: str, user: str, images_b64: list[str], schema: dict) -> LlmAnswer:
+    """Extension 04: ask the small vision model about photos (JSON answer). GPU worker, then primary Ollama.
+    The CPU backup has no vision model, so it is never asked; no answer -> InferenceUnavailable."""
+    s = get_settings()
+    if simulate_all_off.get():
+        raise InferenceUnavailable("simulated: every model offline")
+    # keep_alive 0: unload at once, so the 6 GB laptop GPU stays free for the complaint model
+    body = {"model": s.vision_model, "stream": False, "format": schema, "keep_alive": 0,
+            "options": {"temperature": 0, "num_ctx": 4096},
+            "messages": [{"role": "system", "content": system},
+                         {"role": "user", "content": user, "images": images_b64}]}
+    errors = []
+    started = time.perf_counter()
+    try:
+        if simulate_gpu_off.get():
+            raise WorkerUnavailable("simulated: laptop GPU worker off")
+        payload, wid = await hub.call("chat", body, timeout=s.vision_timeout_seconds)
+        return LlmAnswer(_parse_chat(payload), s.vision_model, f"gpu-worker:{wid}",
+                         int((time.perf_counter() - started) * 1000))
+    except (WorkerUnavailable, ValueError, KeyError, TypeError) as exc:
+        errors.append(f"gpu-worker: {type(exc).__name__}")
+    if s.llm_primary_url:
+        started = time.perf_counter()
+        try:
+            async with httpx.AsyncClient(base_url=s.llm_primary_url, timeout=s.vision_timeout_seconds) as client:
+                r = await client.post("/api/chat", json=body)
+            r.raise_for_status()
+            return LlmAnswer(_parse_chat(r.json()), s.vision_model, "primary",
+                             int((time.perf_counter() - started) * 1000))
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            errors.append(f"primary: {type(exc).__name__}")
+    raise InferenceUnavailable("; ".join(errors))
+
+
 def _check_vectors(vectors: list, n: int) -> list[list[float]]:
     if len(vectors) != n or any(len(v) != 1024 for v in vectors):
         raise ValueError("unexpected embedding shape")

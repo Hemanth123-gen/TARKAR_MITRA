@@ -47,4 +47,5 @@ async def set_clock(body: ClockChange, db: DbSession, user: Annotated[dict, Depe
 async def run_sla_check(db: DbSession, _: Annotated[dict, Depends(CONTROLLERS)]):
     _demo_only()
     r = await sla_service.scan(db)
-    return {"scanned": r.scanned, "warnings": r.warnings, "escalations": r.escalations}
+    return {"scanned": r.scanned, "warnings": r.warnings, "escalations": r.escalations, "reminders": r.reminders,
+            "silent_flagged": r.silent_flagged}
