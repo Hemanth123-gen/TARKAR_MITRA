@@ -38,7 +38,7 @@ class Citizen(HttpUser):
         r = self.client.post("/api/v1/grievances", name="POST /grievances", json={
             "name": "Load Test", "mobile": f"97{uuid.uuid4().int % 10**8:08d}", "language": "en",
             "complaint_text": f"{TEXTS[i]} (load test {uuid.uuid4().hex[:6]})", "category_id": CATS[i],
-            "taluka": random.choice(TALUKAS), "confidence": 0.9, "consent": True})
+            "taluka": random.choice(TALUKAS), "confidence": 0.9, "consent": True, "email": "citizen.test@example.com"})
         if r.status_code in (200, 201) and r.json().get("tracking_link"):
             self.links.append(r.json()["tracking_link"].rsplit("/", 1)[-1])
 

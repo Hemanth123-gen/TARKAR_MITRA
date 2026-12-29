@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import PrivacyNotice from "@/components/citizen/PrivacyNotice";
-import AiLabel from "@/components/shared/AiLabel";
 import ErrorBox from "@/components/shared/ErrorBox";
 import Spinner from "@/components/shared/Spinner";
 import Icon from "@/components/site/Icon";
@@ -55,8 +54,9 @@ export default function DraftLetter({ draft, words, spokenName, onSent, onCancel
   const citizen = useCitizen();
   // said aloud, or saved in the citizen's account: the citizen can correct it
   const [name, setName] = useState(() => spokenName || (citizen.status === "ready" ? citizen.me.name : ""));
-  const [mobile, setMobile] = useState(() => citizenMobile() ?? "");
-  const [email, setEmail] = useState("");
+  // the account's own number: a complaint is always filed with it (the server uses it too)
+  const mobile = citizen.status === "ready" ? citizen.me.full_mobile ?? citizenMobile() ?? "" : citizenMobile() ?? "";
+  const [email, setEmail] = useState(() => (citizen.status === "ready" ? citizen.me.email ?? "" : ""));
   const [consent, setConsent] = useState(false);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -71,7 +71,7 @@ export default function DraftLetter({ draft, words, spokenName, onSent, onCancel
     category: categoryId ? null : t.errCategory,
     name: name.trim().length < 2 ? t.errName : null,
     mobile: normalizeMobile(mobile) ? null : t.errMobile,
-    email: email.trim() && !EMAIL_RE.test(email.trim()) ? t.errEmail : null,
+    email: EMAIL_RE.test(email.trim()) ? null : t.errEmail,
     consent: consent ? null : t.errConsent,
   }), [categoryId, name, mobile, email, consent, t]);
   const shown = (k: keyof typeof errors) => (tried ? errors[k] : null);
@@ -90,7 +90,7 @@ export default function DraftLetter({ draft, words, spokenName, onSent, onCancel
     setError(null);
     const body: DraftConfirmIn = {
       category_id: categoryId, taluka: taluka || undefined, locality: locality.trim() || undefined,
-      name: name.trim(), mobile: normalizeMobile(mobile) ?? mobile, email: email.trim() || undefined, consent: true,
+      name: name.trim(), mobile: normalizeMobile(mobile) ?? mobile, email: email.trim(), consent: true,
     };
     if (draft.other_issues.length > 0) body.keep_other_issues = keep;
     try {
@@ -107,9 +107,10 @@ export default function DraftLetter({ draft, words, spokenName, onSent, onCancel
     <form ref={form} className="grid gap-3" noValidate onSubmit={(e) => { e.preventDefault(); if (!busy) void submit(); }}>
       <header><h2 id="letter-title" tabIndex={-1}>{s("dT")}</h2><button className="x" type="button" disabled={busy} onClick={onCancel}>{s("cancel")}</button></header>
       {words && <p className="wd"><b>{s("said")}</b>{words}</p>}
-      {mustChoose ? <p className="warn">{t.aiOffline}</p> : <div><AiLabel text={t.aiLabel} /></div>}
+      {!draft.ai_available ? <p className="warn">{t.aiOffline}</p> : mustChoose ? <p className="warn">{t.pickType}</p> : null}
       {!mustChoose && draft.summary && <p className="wd" lang="en">{draft.summary}</p>}
       {urgent && <p className="warn red">{t.urgentNotice}</p>}
+      {draft.other_issues.length > 0 && <p className="warn">{t.manyProblems.replace("{n}", String(draft.other_issues.length + 1))}</p>}
 
       <Line id="category" label={s("kP")} missing={!categoryId} error={shown("category")}>
         {catError ? <ErrorBox message={t.errNetwork} onRetry={() => { setCatError(false); void fetchCategories(); }} retryLabel={t.retry} />
@@ -161,9 +162,9 @@ export default function DraftLetter({ draft, words, spokenName, onSent, onCancel
         <input id="name" value={name} maxLength={80} autoComplete="name" onChange={(e) => setName(e.target.value)} {...describe("name", "name")} />
       </Line>
       <Line id="mobile" label={t.mobile} missing={!mobile.trim()} error={shown("mobile")}>
-        <input id="mobile" value={mobile} inputMode="numeric" autoComplete="tel-national" maxLength={16} onChange={(e) => setMobile(e.target.value)} {...describe("mobile", "mobile")} />
+        <input id="mobile" value={mobile} readOnly inputMode="numeric" autoComplete="tel-national" maxLength={16} {...describe("mobile", "mobile")} />
       </Line>
-      <Line id="email" label={t.email} error={shown("email")}>
+      <Line id="email" label={t.email} missing={!email.trim()} error={shown("email")}>
         <input id="email" type="email" value={email} maxLength={120} autoComplete="email" onChange={(e) => setEmail(e.target.value)} {...describe("email", "email")} />
       </Line>
 

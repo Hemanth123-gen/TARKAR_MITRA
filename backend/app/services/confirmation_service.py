@@ -17,8 +17,9 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.intake.schemas import scan_danger_words
 from app.agents.memory import embeddings
-from app.core import job_queue
+from app.core import job_queue, problem_words
 from app.core.unit_of_work import UnitOfWork
 from app.database.models import Category, Grievance, IdempotencyKey, VoiceRecording
 from app.graph.workflow import get_workflow
@@ -43,6 +44,15 @@ class DraftView:
     fallback: bool
     similar_cases: list[dict]
     model: str | None
+    text: str = ""
+
+    @property
+    def needs_detail(self) -> bool:
+        return problem_words.needs_detail(self.text, self.draft.get("llm_confidence"), self.fallback)
+
+    @property
+    def needs_category_choice(self) -> bool:
+        return problem_words.needs_category_choice(self.text, self.draft.get("llm_confidence"), self.fallback)
 
 
 def _config(thread_id: str) -> dict:
@@ -56,7 +66,7 @@ async def start_draft(text: str, language: str, channel: str) -> DraftView:
                               "language": language, "channel": channel, "results": {}}, _config(draft_id))
     lf.flush()
     return DraftView(draft_id, state["draft"], state["confidence"], state["draft_fallback"],
-                     state["preview"]["similar_cases"], state.get("intake_model"))
+                     state["preview"]["similar_cases"], state.get("intake_model"), text)
 
 
 async def add_spoken_details(draft_id: str, text: str, fields: dict) -> None:
@@ -87,7 +97,8 @@ async def confirm_draft(db: AsyncSession, draft_id: str, *, edits: dict, citizen
         raise DraftError(404, "Draft not found, expired or already confirmed")
     values = snapshot.values
     draft = dict(values["draft"])
-    if values.get("draft_fallback") and not edits.get("category_id"):
+    if not edits.get("category_id") and problem_words.needs_category_choice(
+            values["text"], draft.get("llm_confidence"), bool(values.get("draft_fallback"))):
         raise DraftError(422, "Please choose the complaint category (the AI could not suggest one reliably)")
     offered = {o["category_id"]: o for o in draft.get("other_issues") or []}
     keep = list(offered) if keep_other_issues is None else list(dict.fromkeys(keep_other_issues))
@@ -112,6 +123,15 @@ async def confirm_draft(db: AsyncSession, draft_id: str, *, edits: dict, citizen
         people_affected=draft["people_affected"], vulnerability=draft["vulnerability"],
         sentiment=draft["sentiment"], danger_words=draft["danger_words"], confidence=llm_conf,
     )
+    if keep and await _any_sensitive(db, [data.category_id, *keep]):
+        # one problem is confidential (e.g. women safety): the citizen's full words stay ONLY on the confidential
+        # ticket; every ordinary ticket carries just its own one-sentence summary, so a sanitation or
+        # electricity officer never reads about the harassment
+        if not await _is_sensitive(db, data.category_id) and data.summary:
+            data = replace(data, complaint_text=data.summary, danger_words=scan_danger_words(data.summary))
+        hide_words = True
+    else:
+        hide_words = False
     if keep and data.summary:
         # several problems in one complaint: index the MAIN ticket by its own problem, not the whole text,
         # so its similar cases and duplicate checks are about that problem only (parts do the same)
@@ -122,7 +142,9 @@ async def confirm_draft(db: AsyncSession, draft_id: str, *, edits: dict, citizen
         async with UnitOfWork(db):
             await db.execute(update(VoiceRecording).where(VoiceRecording.draft_id == draft_id)
                              .values(grievance_id=gid))
-    parts = await _create_parts(db, data, gid, [offered[c] for c in keep], main_category=data.category_id)
+    full = replace(data, complaint_text=values["text"], danger_words=draft["danger_words"])
+    parts = await _create_parts(db, full, gid, [offered[c] for c in keep], main_category=data.category_id,
+                                own_words_only=hide_words)
     await db.rollback()
     final = await wf.ainvoke(Command(resume={"grievance_id": gid, "llm_confidence": llm_conf}), _config(draft_id))
     lf.flush()
@@ -130,8 +152,20 @@ async def confirm_draft(db: AsyncSession, draft_id: str, *, edits: dict, citizen
     return created, final.get("final_status") or created.grievance.status, parts
 
 
+async def _is_sensitive(db: AsyncSession, category_id: str) -> bool:
+    cat = await db.get(Category, category_id)
+    return bool(cat and (cat.sensitive or cat.identity_hiding))
+
+
+async def _any_sensitive(db: AsyncSession, category_ids: list[str]) -> bool:
+    for c in category_ids:
+        if await _is_sensitive(db, c):
+            return True
+    return False
+
+
 async def _create_parts(db: AsyncSession, main: svc.SubmitInput, parent_id: str, issues: list[dict],
-                        main_category: str) -> list[PartCreated]:
+                        main_category: str, own_words_only: bool = False) -> list[PartCreated]:
     """One linked ticket per extra problem, each queued for the full agent workflow (own department, SLA,
     duplicate check, policy gates). Same citizen words; the part's own summary + embedding. If the citizen
     changed the main category to the same department as a part, that part is skipped (no double ticket)."""
@@ -147,7 +181,12 @@ async def _create_parts(db: AsyncSession, main: svc.SubmitInput, parent_id: str,
         used.add(cat.responsible_department_id)
         try:
             emb = await embeddings.embed_one(issue["summary_en"])
-            part = replace(main, category_id=cat.category_id, summary=issue["summary_en"],
+            text, words = main.complaint_text, main.danger_words
+            if own_words_only and not (cat.sensitive or cat.identity_hiding):
+                # a confidential part exists: ordinary parts get only their own summary (and its danger words)
+                text, words = issue["summary_en"], scan_danger_words(issue["summary_en"])
+            part = replace(main, category_id=cat.category_id, summary=issue["summary_en"], complaint_text=text,
+                           danger_words=words,
                            confidence=issue["llm_confidence"], parent_grievance_id=parent_id, embedding=emb)
             trace_id = tracing.new_trace_id()
             async with UnitOfWork(db):

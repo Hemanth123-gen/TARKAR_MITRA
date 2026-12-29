@@ -8,6 +8,7 @@ If OPA denies, nothing changes and the denial itself is audited.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -15,9 +16,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.policy import service as policy
+from app.config import get_settings
 from app.core.clock import utc_now
 from app.core.unit_of_work import UnitOfWork
 from app.database.models import Category, Grievance
+from app.security import encryption
 
 
 class Status(StrEnum):
@@ -30,6 +33,14 @@ class Status(StrEnum):
     CLOSED = "CLOSED"
     REOPENED = "REOPENED"
 
+
+# The citizen gets an e-mail when the work moves (not for the quick automatic steps right after filing).
+EMAIL_STATUS = {"ASSIGNED": {"en": "assigned to an officer", "hi": "अधिकारी को सौंपी गई", "mr": "अधिकाऱ्याकडे सोपवली"},
+                "IN_PROGRESS": {"en": "in progress", "hi": "प्रगति पर है", "mr": "प्रगतीपथावर आहे"},
+                "RESOLVED": {"en": "resolved - please confirm", "hi": "हल - कृपया पुष्टि करें",
+                             "mr": "सोडवली - कृपया खात्री करा"},
+                "CLOSED": {"en": "closed", "hi": "बंद", "mr": "बंद"},
+                "REOPENED": {"en": "reopened", "hi": "फिर से खोली गई", "mr": "पुन्हा उघडली"}}
 
 # Webhooks the brief asks for: route, resolve, escalate (+ reopen and close for completeness).
 EVENT_FOR_STATUS = {
@@ -140,6 +151,14 @@ async def transition(
                        "department_id": g.department_id, "version": g.version}
             if event:
                 uow.outbox(event, g.grievance_id, payload, idempotency_key=f"{g.grievance_id}:v{g.version}:{event}")
+            label = EMAIL_STATUS.get(str(to_status))
+            if label and g.citizen_id:  # status e-mail (no complaint details: safe for sensitive cases too)
+                values = {"gid": g.grievance_id, "status": label.get(g.language, label["en"]),
+                          "link": f"{get_settings().public_base_url.rstrip('/')}/citizen"}
+                uow.outbox("notify.citizen", g.grievance_id, {
+                    "citizen_id": str(g.citizen_id), "template": "status", "language": g.language,
+                    "values_enc": encryption.encrypt(json.dumps(values)), "includes_details": False,
+                }, idempotency_key=f"{g.grievance_id}:v{g.version}:status-mail")
             for extra_type, extra_payload in extra_events or []:
                 uow.outbox(extra_type, g.grievance_id, {**payload, **extra_payload},
                            idempotency_key=f"{g.grievance_id}:v{g.version}:{extra_type}")

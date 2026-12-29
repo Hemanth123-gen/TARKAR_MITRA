@@ -163,7 +163,8 @@ def test_after_the_name_the_ai_answer_decides_the_last_questions():
 
 def test_unclear_problem_is_asked_once_and_the_ai_runs_again():
     d = dialogue_manager.Dialogue("en")
-    d.next_prompt("Something is wrong near our house in Loha, Kapshi village")
+    assert d.next_prompt("Something is wrong near our house in Loha, Kapshi village") == "ask_problem"
+    assert d.next_prompt("it is just a normal problem sir") == "ask_name"  # asked once; the AI judges the rest
     d.next_prompt("Asha")
     assert d.after_ai({"needs_category_choice": True, "missing": []}) == "ask_problem"
     assert d.next_prompt("the drain is blocked and dirty water is on the road") == AI and d.redo_ai
@@ -182,7 +183,7 @@ def test_since_when_is_asked_only_if_the_ai_says_it_is_missing():
     assert d.after_ai({"missing": [], "problem_since": None}) == "ask_since"   # truly missing, even if the AI forgot
     assert d.next_prompt("for five days") == AI
     assert d.after_ai({"missing": ["since_when"], "problem_since": None}) == "please_wait"
-    assert d.spoken_details() == {"taluka": "Loha", "locality": "Kapshi Village", "problem_since": "for five days"}
+    assert d.spoken_details() == {"taluka": "Loha", "locality": "Kapshi", "problem_since": "5 days"}  # values only
 
 
 def test_since_when_is_not_asked_when_already_said():
@@ -197,7 +198,7 @@ def test_spoken_details_taluka_by_code_village_as_said():
     d.next_prompt("रस्त्यावर मोठा खड्डा पडला आहे सगळे पडत आहेत")
     assert d.next_prompt("किनवट तालुका") == "ask_village"   # first the taluka, then the village
     assert d.next_prompt("बोधडी गाव") == "ask_name"
-    assert d.spoken_details() == {"taluka": "Kinwat", "locality": "बोधडी गाव", "problem_since": None}
+    assert d.spoken_details() == {"taluka": "Kinwat", "locality": "बोधडी", "problem_since": None}  # value only
 
 
 def test_village_answer_without_the_word_village_is_used_as_said():
@@ -221,10 +222,10 @@ def test_only_a_named_village_counts(said, name):
 
 def test_fixed_order_and_unclear_answers_are_asked_again_at_most_twice():
     d = dialogue_manager.Dialogue("en")
-    said = [("water", "ask_problem"),                # too short: tell me more
-            ("no", "again:ask_problem"),             # still unclear: say it again (1)
-            ("tap", "again:ask_problem"),            # (2)
-            ("dry", "ask_taluka"),                   # 4 words now; anyway at most twice -> the order goes on
+    said = [("problem", "ask_problem"),              # names nothing: what exactly is the problem?
+            ("please", "again:ask_problem"),         # still unclear: say it again (1)
+            ("help", "again:ask_problem"),           # (2)
+            ("tap dry", "ask_taluka"),               # names the problem now -> the order goes on
             ("umm", "again:ask_taluka"), ("hmm", "again:ask_taluka"),
             ("ok", "ask_village"),                   # given up on the taluka after two repeats
             ("Kapshi", "ask_name"),
@@ -395,4 +396,4 @@ def test_spoken_place_answers_lose_trailing_punctuation():
     d = dialogue_manager.Dialogue("en")
     d.next_prompt("No water in our ward for four days. Ardhapur, Taluka.")
     d.next_prompt("Kapshi village.")
-    assert d.spoken_details()["locality"] == "Kapshi Village"
+    assert d.spoken_details()["locality"] == "Kapshi"  # value only

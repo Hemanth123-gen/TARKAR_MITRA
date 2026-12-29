@@ -1,3 +1,5 @@
+"use client";
+import { useStaffText } from "@/lib/staff-text";
 // Read-only explanation of the OPA policies (policies/rego/*.rego). There is no policy-edit API by design:
 // policies change only through code review + tests, never from a web form.
 
@@ -63,26 +65,26 @@ const PACKAGES: { name: string; title: string; summary: string; rules: [string, 
 ];
 
 export default function PoliciesPage() {
+  const { x } = useStaffText();
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold">Policies (OPA) · धोरणे</h1>
+        <h1 className="text-2xl font-bold">{x("Policies (OPA)")}</h1>
         <p className="mt-1 rounded-lg bg-saffron-50 p-3 text-sm">
-          <strong>Read-only.</strong> There is no policy-edit API: rules live in <code>policies/rego/*.rego</code>, are covered by
-          automated tests, and change only through code review. Every decision is written to the audit log with its rule IDs
-          and policy version.
+          <strong>{x("Read-only.")}</strong> {x("There is no policy-edit API: rules live in")} <code>policies/rego/*.rego</code>
+          {x(", are covered by automated tests, and change only through code review. Every decision is written to the audit log with its rule IDs and policy version.")}
         </p>
       </div>
       {PACKAGES.map((p) => (
         <section key={p.name} className="card space-y-2" aria-labelledby={p.name}>
-          <h2 id={p.name} className="text-lg font-bold">{p.title} <code className="text-sm font-normal text-muted">{p.name}</code></h2>
-          <p>{p.summary}</p>
+          <h2 id={p.name} className="text-lg font-bold">{x(p.title)} <code className="text-sm font-normal text-muted">{p.name}</code></h2>
+          <p>{x(p.summary)}</p>
           <div className="table-wrap">
             <table className="data-table">
-              <thead><tr><th scope="col">Rule ID</th><th scope="col">Meaning</th></tr></thead>
+              <thead><tr><th scope="col">{x("Rule ID")}</th><th scope="col">{x("Meaning")}</th></tr></thead>
               <tbody>
                 {p.rules.map(([id, text]) => (
-                  <tr key={id}><td className="font-mono whitespace-nowrap">{id}</td><td>{text}</td></tr>
+                  <tr key={id}><td className="font-mono whitespace-nowrap">{id}</td><td>{x(text)}</td></tr>
                 ))}
               </tbody>
             </table>

@@ -1,6 +1,4 @@
 """Officer login, 2-step code, refresh, logout; citizen sign-up, login (code once), 30-day session."""
-import json
-import uuid
 
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response
 
@@ -9,17 +7,15 @@ from app.core.unit_of_work import UnitOfWork
 from app.dependencies import DbSession, StaffUserClaims
 from app.schemas.auth import (
     CitizenLoginOut,
-    CitizenRegisterIn,
+    CitizenPasswordLoginIn,
+    CitizenSignupIn,
     CodeIn,
     LoginIn,
     LoginStep,
-    MobileCodeIn,
-    MobileIn,
     StepTokenIn,
     TokenOut,
 )
-from app.security import auth, encryption, rate_limit, tokens
-from app.services.grievance_service import queue_citizen_message
+from app.security import auth, rate_limit, tokens
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 REFRESH_COOKIE = "tm_refresh"
@@ -44,13 +40,16 @@ def _auth_http(exc: auth.AuthError | tokens.TokenError) -> HTTPException:
 
 
 @router.post("/login", response_model=LoginStep)
-async def login(body: LoginIn, request: Request, db: DbSession):
+async def login(body: LoginIn, request: Request, response: Response, db: DbSession):
     await rate_limit.enforce(db, f"login:ip:{rate_limit.client_ip(request)}", 20, 600)
     await rate_limit.enforce(db, f"login:user:{body.username.lower()}", 10, 600)
     try:
-        step, token = await auth.password_step(db, body.username, body.password)
+        step, token, pair = await auth.password_step(db, body.username, body.password, body.portal)
     except auth.AuthError as exc:
         raise _auth_http(exc) from exc
+    if pair is not None:  # 2-step code switched off: signed in now (refresh cookie set like after the code)
+        out = _tokens_out(response, pair)
+        return LoginStep(next_step=step, access_token=out.access_token, expires_in=out.expires_in)
     return LoginStep(next_step=step, step_token=token)
 
 
@@ -103,7 +102,6 @@ async def me(user: StaffUserClaims):
     return {"id": user["sub"], "role": user["role"], "department_id": user.get("dept")}
 
 
-SAME_ANSWER = {"message": "A code has been sent to this mobile number."}
 CITIZEN_COOKIE = "tm_citizen"
 CITIZEN_COOKIE_PATH = "/api/v1/auth/citizen"
 
@@ -116,56 +114,30 @@ def _citizen_out(response: Response, pair: auth.CitizenSessionPair, needs_detail
     return CitizenLoginOut(access_token=pair.access_token, expires_in=pair.expires_in, needs_details=needs_details)
 
 
-@router.post("/citizen/otp/request", status_code=202)
-async def citizen_otp_request(body: MobileIn, request: Request, db: DbSession):
+@router.post("/citizen/signup", response_model=CitizenLoginOut, status_code=201)
+async def citizen_signup(body: CitizenSignupIn, request: Request, response: Response, db: DbSession):
+    """New account: username + mobile + e-mail + password (twice). Signed in at once (30-day cookie)."""
+    await rate_limit.enforce(db, f"signup:ip:{rate_limit.client_ip(request)}", 10, 900)
     try:
-        lookup = encryption.lookup_hash(encryption.normalize_mobile(body.mobile))
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="Enter a valid 10-digit mobile number") from exc
-    await rate_limit.enforce(db, f"otp:ip:{rate_limit.client_ip(request)}", 10, 900)
-    await rate_limit.enforce(db, f"otp:mobile:{lookup}", 3, 900)
-    async with UnitOfWork(db) as uow:
-        citizen, code, lookup = await auth.request_citizen_otp(db, body.mobile)
-        if citizen is not None:
-            queue_citizen_message(uow, citizen_id=citizen.id, grievance_id=f"citizen:{citizen.id}",
-                                  template="otp", language=citizen.preferred_language, values={"code": code},
-                                  key=f"otp:{uuid.uuid4().hex}")
-        else:  # a new number: the code lets them sign up (the mobile travels encrypted, scrubbed after sending)
-            uow.outbox("notify.signup_code", f"signup:{lookup[:16]}", {
-                "mobile_enc": encryption.encrypt(encryption.normalize_mobile(body.mobile)),
-                "values_enc": encryption.encrypt(json.dumps({"code": code})), "language": body.language or "mr",
-            }, idempotency_key=f"signup-otp:{uuid.uuid4().hex}")
-    return SAME_ANSWER  # same answer for known and new numbers
-
-
-@router.post("/citizen/otp/verify", response_model=CitizenLoginOut)
-async def citizen_otp_verify(body: MobileCodeIn, request: Request, response: Response, db: DbSession):
-    await rate_limit.enforce(db, f"otpv:ip:{rate_limit.client_ip(request)}", 20, 900)
-    try:
-        login = await auth.verify_citizen_otp(db, body.mobile, body.code)
+        citizen = await auth.signup_citizen(db, body.username, body.mobile, body.email, body.password,
+                                            body.confirm_password, body.language)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Enter a valid 10-digit mobile number") from exc
     except auth.AuthError as exc:
         raise _auth_http(exc) from exc
-    if login.citizen is None:
-        return CitizenLoginOut(needs_signup=True, signup_token=login.signup_token)
     async with UnitOfWork(db):
-        pair = await auth.start_citizen_session(db, login.citizen)
-    return _citizen_out(response, pair, login.needs_details)
+        pair = await auth.start_citizen_session(db, citizen)
+    return _citizen_out(response, pair)
 
 
-@router.post("/citizen/register", response_model=CitizenLoginOut, status_code=201)
-async def citizen_register(body: CitizenRegisterIn, request: Request, response: Response, db: DbSession):
-    """Sign up after the code proved a new number: name, age (18+), gender (optional), language."""
-    await rate_limit.enforce(db, f"register:ip:{rate_limit.client_ip(request)}", 10, 900)
+@router.post("/citizen/login", response_model=CitizenLoginOut)
+async def citizen_login(body: CitizenPasswordLoginIn, request: Request, response: Response, db: DbSession):
+    """Username + password + mobile number: all three must match the account."""
+    await rate_limit.enforce(db, f"clogin:ip:{rate_limit.client_ip(request)}", 20, 600)
+    await rate_limit.enforce(db, f"clogin:user:{body.username.strip().lower()}", 10, 600)
     try:
-        citizen = await auth.register_citizen(db, body.signup_token, body.mobile, body.name, body.age, body.gender,
-                                              body.language)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="Enter a valid 10-digit mobile number") from exc
-    except (auth.AuthError, tokens.TokenError) as exc:
-        if isinstance(exc, tokens.TokenError):
-            raise HTTPException(status_code=401, detail="Please verify this mobile number again.") from exc
+        citizen = await auth.login_citizen(db, body.username, body.mobile, body.password)
+    except auth.AuthError as exc:
         raise _auth_http(exc) from exc
     async with UnitOfWork(db):
         pair = await auth.start_citizen_session(db, citizen)

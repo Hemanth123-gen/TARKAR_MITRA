@@ -43,8 +43,12 @@ services:
       # least-privilege user (app/database/roles.py): cannot alter the schema or edit/delete audit rows
       DATABASE_URL: postgresql+asyncpg://${APP_DB_USER:-takrar_app}:${APP_DB_PASSWORD:?generate secrets first}@postgres:5432/${POSTGRES_DB:-takrar}
       OPA_URL: http://opa:8181
-      SMTP_HOST: mailpit
-      SMTP_PORT: "1025"
+      # Citizen e-mails. Empty SMTP_USERNAME = local Mailpit test inbox; real: the Takrar Gmail account (.env)
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@takrar-mitra.local}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://localhost}
       CORS_ORIGINS: ${CORS_ORIGINS:-https://localhost}
       DEMO_MODE: ${DEMO_MODE:-true}

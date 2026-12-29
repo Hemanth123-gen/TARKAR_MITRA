@@ -2,9 +2,11 @@ import { api, refreshStaffToken } from "@/services/api";
 import { setCitizenMobile, setToken } from "@/lib/session";
 import type { CitizenDetails, CitizenLoginOut, CitizenMe, LoginStep, Me, TokenOut } from "@/types/api";
 
-/** Staff step 1: username + password. Returns the next step ("totp" or "enroll") and a short step token. */
-export function staffLogin(username: string, password: string): Promise<LoginStep> {
-  return api<LoginStep>("/auth/login", { method: "POST", body: { username, password } });
+/** Staff step 1: username + password on the /officer or /admin page (each page accepts only its own roles). */
+export async function staffLogin(username: string, password: string, portal: "officer" | "admin" = "officer"): Promise<LoginStep> {
+  const s = await api<LoginStep>("/auth/login", { method: "POST", body: { username, password, portal } });
+  if (s.next_step === "done" && s.access_token) setToken("staff", s.access_token, s.expires_in ?? 0);
+  return s;
 }
 
 /** Staff step 2: 6-digit code from the authenticator app. The refresh cookie is set by the API. */
@@ -40,24 +42,18 @@ export async function staffLogout(): Promise<void> {
   }
 }
 
-export function citizenOtpRequest(mobile: string, language?: string): Promise<{ message: string }> {
-  return api("/auth/citizen/otp/request", { method: "POST", body: language ? { mobile, language } : { mobile } });
+/** New citizen account: username, mobile, e-mail, password typed twice. Signed in at once (30-day cookie). */
+export async function citizenSignup(body: {
+  username: string; mobile: string; email: string; password: string; confirm_password: string; language: string;
+}): Promise<void> {
+  const out = await api<CitizenLoginOut>("/auth/citizen/signup", { method: "POST", body });
+  setCitizenMobile(body.mobile);
+  if (out.access_token) setToken("citizen", out.access_token, out.expires_in);
 }
 
-/** Known number: logged in (and the 30-day cookie is set). New number: returns the sign-up pass. */
-export async function citizenOtpVerify(mobile: string, code: string): Promise<CitizenLoginOut> {
-  const out = await api<CitizenLoginOut>("/auth/citizen/otp/verify", { method: "POST", body: { mobile, code } });
-  if (out.access_token) {
-    setCitizenMobile(mobile);
-    setToken("citizen", out.access_token, out.expires_in);
-  }
-  return out;
-}
-
-export async function citizenRegister(signupToken: string, mobile: string, details: CitizenDetails): Promise<void> {
-  const out = await api<CitizenLoginOut>("/auth/citizen/register", {
-    method: "POST", body: { signup_token: signupToken, mobile, ...details },
-  });
+/** Log in: username + password + the account's mobile number (all three must match). */
+export async function citizenLogin(username: string, password: string, mobile: string): Promise<void> {
+  const out = await api<CitizenLoginOut>("/auth/citizen/login", { method: "POST", body: { username, password, mobile } });
   setCitizenMobile(mobile);
   if (out.access_token) setToken("citizen", out.access_token, out.expires_in);
 }

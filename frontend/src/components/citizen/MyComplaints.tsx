@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import ComplaintCard, { type CardData } from "@/components/citizen/ComplaintCard";
-import OtpForm from "@/components/citizen/OtpForm";
+import CitizenAuthForm from "@/components/citizen/CitizenAuthForm";
 import TrackingView from "@/components/citizen/TrackingView";
 import ErrorBox from "@/components/shared/ErrorBox";
 import Spinner from "@/components/shared/Spinner";
@@ -96,7 +96,7 @@ export default function MyComplaints({ newest = null, main = false }: { newest?:
       <div className="w">
         <Title>{s("nMine")}</Title>
         <p className="lead">{s("mineP")}</p>
-        {citizen === "ready" ? <ComplaintList newest={newest} /> : citizen === "anon" ? <OtpForm solo /> : <Spinner label={t.loading} />}
+        {citizen === "ready" ? <ComplaintList newest={newest} /> : citizen === "anon" ? <CitizenAuthForm solo /> : <Spinner label={t.loading} />}
       </div>
     </section>
   );

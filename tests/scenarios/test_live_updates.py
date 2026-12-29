@@ -66,8 +66,9 @@ def test_bottleneck_numbers_match_the_database():
     assert body["summary"]["sensitive_open"] == int(
         psql(f"SELECT count(*) FROM grievances WHERE {is_open} AND sensitive"))
     assert sum(d["open"] for d in body["departments"]) == body["summary"]["open"]
-    unstaffed = [d for d in body["departments"] if not d["has_officer"]]
-    assert unstaffed and all(d["main_cause"] == "NO_OFFICER" for d in unstaffed)
+    # every department without an officer is marked NO_OFFICER (since 29 Dec every ordinary department has a demo
+    # officer, so the list may be empty)
+    assert all(d["main_cause"] == "NO_OFFICER" for d in body["departments"] if not d["has_officer"])
     assert sum(d["finished"] for d in body["past_cases"]["departments"]) == int(
         psql("SELECT count(*) FROM grievance_history WHERE resolution_date IS NOT NULL AND NOT sensitive"))
 
