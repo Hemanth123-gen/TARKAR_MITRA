@@ -238,7 +238,8 @@ class Session:
             details["taluka"] = spoken["taluka"]
         village, ai_place = spoken["locality"], (draft.get("locality") or "").strip()
         if village:  # the citizen named it: it comes first; the AI's extra detail ("near the school") is kept after it
-            extra = ai_place and not _same_place(ai_place, village)
+            taluka = (details.get("taluka") or draft.get("taluka") or "").lower()
+            extra = ai_place and not _same_place(ai_place, village) and ai_place.strip(" .,").lower() != taluka
             details["locality"] = (f"{village}, {ai_place}" if extra else village)[:120]
         if spoken["problem_since"] and not draft.get("problem_since"):
             details["problem_since"] = spoken["problem_since"]

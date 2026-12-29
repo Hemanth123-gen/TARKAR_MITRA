@@ -57,7 +57,10 @@ VILLAGE_WORDS = ["village", "ward", "colony", "nagar", "गाव", "गाव�
 NOT_A_NAME = {"our", "my", "the", "this", "that", "a", "in", "of", "same", "whole", "nearby", "next", "every",
               "आमच्या", "आमचे", "आमचा", "आमची", "माझ्या", "माझे", "या", "त्या", "ह्या", "आपल्या", "सगळ्या", "पूर्ण",
               "हमारे", "हमारा", "हमारी", "मेरे", "मेरा", "मेरी", "इस", "उस", "यह", "वह", "पूरे", "पूरा", "अपने", "में",
-              "पास", "जवळ", "जवळच्या", "शेजारच्या"} | set(VILLAGE_WORDS)
+              "पास", "जवळ", "जवळच्या", "शेजारच्या",
+              # little words that are never a name ("…येत नाही गाव…" is not the village "नाही")
+              "नाही", "आहे", "होते", "आणि", "पण", "तर", "नहीं", "है", "था", "और", "पर", "तो", "भी",
+              "not", "is", "was", "and", "but", "no", "yes", "there", "here", "also"} | set(VILLAGE_WORDS)
 
 
 def village_phrase(text: str) -> str | None:
@@ -175,12 +178,11 @@ class Dialogue:
             self.greetings += 1
             return "greet_back"
         self.pending = None
-        if question == "ask_taluka":
-            if not has_taluka(answer) and (again := self._again(question)):
-                return again
-            self.places[question] = answer
-        elif question == "ask_village":
-            if not village_answer_ok(answer) and (again := self._again(question)):
+        if question in ("ask_taluka", "ask_village"):
+            ok = has_taluka(answer) if question == "ask_taluka" else village_answer_ok(answer)
+            if not ok and has_problem(answer) and not has_taluka(answer):
+                self.turns.append(answer)  # the citizen was still telling the complaint (a pause): keep it
+            if not ok and (again := self._again(question)):
                 return again
             self.places[question] = answer
         elif question == "ask_since":
@@ -257,12 +259,12 @@ class Dialogue:
     def spoken_details(self) -> dict[str, str | None]:
         """Taluka (matched by code to the Nanded list), village/ward (as said) and since when, from the answers."""
         found = talukas.mentioned(self.text)
-        village = self.places.get("ask_village") or village_phrase(self.text)
+        village = (self.places.get("ask_village") or village_phrase(self.text) or "").strip(" .,।!?") or None
         if village and village.isascii():
             village = village.title()  # "kapshi village" -> "Kapshi Village" on the letter
         return {"taluka": next(iter(found)) if len(found) == 1 else None,
                 "locality": village[:120] if village else None,
-                "problem_since": self.since[:120] if self.since else None}
+                "problem_since": self.since.strip(" .,।!?")[:120] if self.since else None}
 
     def _ask_name(self) -> str:
         self.asking_name, self.not_heard = True, 0

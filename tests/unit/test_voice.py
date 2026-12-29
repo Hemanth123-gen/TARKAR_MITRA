@@ -375,3 +375,24 @@ def test_early_speech_to_text_only_on_the_laptop_gpu_worker(monkeypatch):
     assert stt.early_allowed()
     monkeypatch.setattr(stt.hub, "pick", lambda cap, exclude=frozenset(): None)
     assert not stt.early_allowed()
+
+
+def test_a_complaint_said_in_two_parts_is_kept_when_it_lands_on_the_taluka_question():
+    d = dialogue_manager.Dialogue("mr")
+    assert d.next_prompt("आमच्या गल्लीतील पथदिवा दहा दिवसांपासून बंद आहे") == "ask_taluka"
+    assert d.next_prompt("रात्री खूप अंधार असतो") == "again:ask_taluka"   # more complaint, not a taluka
+    assert "रात्री खूप अंधार असतो" in d.complaint                          # kept, not lost
+    assert d.next_prompt("लोहा तालुका") == "ask_village"
+
+
+def test_little_words_are_never_a_village_name():
+    assert dialogue_manager.village_phrase("नळाला पाणी येत नाही गाव लोहा तालुक्यातील कापशी आहे") is None
+    assert dialogue_manager.village_phrase("पानी नहीं गाँव में") is None
+    assert dialogue_manager.village_phrase("there is no village road") is None
+
+
+def test_spoken_place_answers_lose_trailing_punctuation():
+    d = dialogue_manager.Dialogue("en")
+    d.next_prompt("No water in our ward for four days. Ardhapur, Taluka.")
+    d.next_prompt("Kapshi village.")
+    assert d.spoken_details()["locality"] == "Kapshi Village"
