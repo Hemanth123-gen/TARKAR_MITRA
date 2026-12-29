@@ -10,6 +10,7 @@ import OfficerPhoto from "@/components/site/OfficerPhoto";
 import { useVoice } from "@/hooks/useVoice";
 import { citizenError } from "@/lib/errors";
 import { calmMotion, wait } from "@/lib/motion";
+import { clearPending, clearUnfinished, loadPending, loadUnfinished, saveUnfinished, sendPending, type Unfinished } from "@/lib/pending-submit";
 import { chooseProblem, chosenProblem, type Problem } from "@/lib/problems";
 import { useSite, type SiteKey } from "@/lib/site-text";
 import type { OfficerMode } from "@/lib/voice-rays";
@@ -46,6 +47,8 @@ export default function OfficerDesk() {
   const [sent, setSent] = useState<string | null>(null); // number of the newest complaint, for the list below
   const [waitLine, setWaitLine] = useState<string | null>(null); // what the officer says while the letter is written
   const [askedWhat, setAskedWhat] = useState(false); // "what exactly is the problem?" was asked for this complaint
+  const [resume, setResume] = useState<Unfinished | null>(null); // Extension 05: unfinished report on this phone
+  const [resending, setResending] = useState(false); // Extension 05: a confirmed letter waits for the network
   const waitAudio = useRef<HTMLAudioElement | null>(null);
   const alive = useRef(true);
   const env = useRef<HTMLDivElement>(null);
@@ -55,13 +58,35 @@ export default function OfficerDesk() {
 
   useEffect(() => {
     alive.current = true;
-    const timer = setTimeout(() => setPicked(chosenProblem()), 0);
+    const timer = setTimeout(() => {
+      setPicked(chosenProblem());
+      if (loadPending()) setResending(true);
+      else setResume(loadUnfinished());
+    }, 0);
     return () => {
       alive.current = false;
       clearTimeout(timer);
       waitAudio.current?.pause();
     };
   }, []);
+
+  // Extension 05: a letter confirmed while offline (page reloaded since): send it when the network is back
+  useEffect(() => {
+    if (!resending) return;
+    let live = true;
+    const tryAgain = () => {
+      void sendPending().then((r) => {
+        if (!live || r === "wait") return;
+        setResending(false);
+        if (r && r !== "gone") { setSent(r.grievance_id); setPaper({ kind: "receipt", created: r }); } // one ticket
+        else setResume(loadUnfinished());
+      });
+    };
+    tryAgain();
+    window.addEventListener("online", tryAgain);
+    const timer = setInterval(tryAgain, 15000);
+    return () => { live = false; window.removeEventListener("online", tryAgain); clearInterval(timer); };
+  }, [resending]);
 
   /** Typed complaint: the AI needs a few seconds for the letter. The officer says "please wait" at once (the same
    *  recorded clip as on the voice line), then "almost ready" if it is still being written. Returns "stop". */
@@ -91,6 +116,8 @@ export default function OfficerDesk() {
       await wait(360);
     }
     if (!alive.current) return;
+    setResume(null);
+    saveUnfinished({ text: words, draft, words, name }); // Extension 05: the letter can be finished later
     flushSync(() => setPaper({ kind: "draft", draft, words, name, spoken }));
     const sheet = letter.current;
     if (!sheet) return;
@@ -120,6 +147,8 @@ export default function OfficerDesk() {
   }
 
   async function onSent(created: GrievanceCreated) {
+    clearUnfinished();
+    clearPending();
     voice.stop();
     chooseProblem(null);
     setPicked(null);
@@ -141,6 +170,13 @@ export default function OfficerDesk() {
     flushSync(() => setPaper({ kind: "receipt", created }));
     letter.current?.scrollIntoView({ block: "nearest", behavior: calmMotion() ? "instant" : "smooth" });
     document.getElementById("receipt-title")?.focus({ preventScroll: true });
+  }
+
+  function continueUnfinished(u: Unfinished) {
+    setResume(null);
+    setText(u.text);
+    if (u.draft) void showDraft(u.draft, u.words ?? u.text, u.name ?? "");
+    else box.current?.focus();
   }
 
   const typed = text.trim();
@@ -218,11 +254,21 @@ export default function OfficerDesk() {
                 <button className="ib" type="button" aria-label={s("snd")} aria-pressed={!voice.muted} title={s("snd")} onClick={voice.toggleSound}><Icon name={voice.muted ? "mute" : "snd"} /></button>
               </div>
             )}
+            {resending && !paper && <p role="status" className="warn mt-3">{t.sendingSaved} {t.sendLater}</p>}
+            {resume && !paper && !text && !resending && (
+              <div className="warn mt-3" role="status">
+                <p>{t.resumeTitle.replace("{date}", new Date(resume.at).toLocaleString(lang === "en" ? "en-IN" : `${lang}-IN`, { dateStyle: "medium", timeStyle: "short" }))}</p>
+                <div className="act">
+                  <button type="button" className="bt" onClick={() => continueUnfinished(resume)}>{t.resumeGo}</button>
+                  <button type="button" className="bt gh" onClick={() => { clearUnfinished(); setResume(null); }}>{t.resumeDrop}</button>
+                </div>
+              </div>
+            )}
             {!paper && !voice.active && (
               <form className="typed" noValidate onSubmit={(e) => { e.preventDefault(); if (!busy) void submitText(); }}>
                 <label htmlFor="complaint">{s("orType")}</label>
                 <textarea id="complaint" ref={box} value={text} maxLength={2000} placeholder={t.complaintPlaceholder} disabled={busy}
-                          aria-invalid={tried && typed.length < 10} aria-describedby="complaint-hint" onChange={(e) => setText(e.target.value)} />
+                          aria-invalid={tried && typed.length < 10} aria-describedby="complaint-hint" onChange={(e) => { setText(e.target.value); saveUnfinished({ text: e.target.value }); }} />
                 {voice.words && !text && <button type="button" className="bt gh" onClick={() => setText(voice.words)}>{t.useTranscript}</button>}
                 {error && <ErrorBox message={error} onRetry={() => void submitText()} retryLabel={t.retry} />}
                 <div className="hint">

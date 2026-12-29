@@ -51,6 +51,8 @@ export interface Draft {
   needs_detail?: boolean;
   similar_cases_found: number;
   other_issues: OtherIssue[];
+  /** Extension 01: answers to the district's questions, already given by voice (the citizen checks them). */
+  answers?: Record<string, string | number | boolean>;
 }
 
 /** Extra data a voice draft carries: the spoken name (pre-fills the form) and the spoken read-back. */
@@ -68,6 +70,7 @@ export interface DraftConfirmIn {
   email: string;
   consent: true;
   keep_other_issues?: string[];
+  answers?: Record<string, string | number | boolean>; // Extension 01: the active policy's intake questions
 }
 
 export interface LinkedPart {
@@ -132,6 +135,8 @@ export interface PublicView {
   timeline: { status: StatusName; label: string; at: string }[];
   linked_tickets: PublicLinkedTicket[];
   overall_progress: string | null;
+  /** Extension 01: questions the active local rules still need answered */
+  questions?: import("@/components/citizen/PolicyQuestions").PolicyQuestion[];
 }
 
 export interface TokenOut {
@@ -220,6 +225,7 @@ export interface StaffView {
   created_at?: string;
   ai_label?: string | null;
   similar_cases?: Record<string, unknown>[] | null;
+  injection_flags?: string[];
   duplicate_candidates?: (Record<string, unknown> | string)[] | null;
   rag_agreement?: number | null;
   keyword_fit?: number | null;

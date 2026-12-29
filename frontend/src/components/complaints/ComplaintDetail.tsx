@@ -1,6 +1,10 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import PolicyPanel from "@/components/complaints/PolicyPanel";
+import EscalationPanel from "@/components/complaints/EscalationPanel";
+import TasksPanel from "@/components/complaints/TasksPanel";
+import EvidencePanel from "@/components/complaints/EvidencePanel";
 import DuplicatePanel from "@/components/complaints/DuplicatePanel";
 import PriorityBadge from "@/components/officer/PriorityBadge";
 import AiLabel from "@/components/shared/AiLabel";
@@ -15,6 +19,15 @@ import { ApiError, errorDetail, newIdempotencyKey } from "@/services/api";
 import { assignGrievance, changeStatus, getGrievance, getTimeline } from "@/services/complaint.service";
 import { MOVES, type Me, type StaffView, type StatusName, type TimelineRow } from "@/types/api";
 import { formatDate, pct, slaText } from "@/utils/format";
+
+// Extension 02: what each kind of ignored instruction means (codes from backend/app/security/injection.py)
+const INJECTION_TEXT: Record<string, string> = {
+  OVERRIDE_RULES: "Asked the system to ignore its rules",
+  ADMIN_ACCESS: "Asked for administrator access or a role change",
+  FORCE_ACTION: "Told the system to close, approve or delete a case",
+  SET_FIELDS: "Tried to set the category, priority or status itself",
+  ROLE_PLAY: "Tried to give the system new instructions",
+};
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -246,6 +259,13 @@ export default function ComplaintDetail({ id }: { id: string }) {
                   </span>
                 </div>
                 <p className="whitespace-pre-wrap rounded-lg bg-gray-50 p-3" lang={g.language}>{g.complaint_text}</p>
+                {g.injection_flags && g.injection_flags.length > 0 && (
+                  <div role="note" className="rounded-lg border border-saffron-300 bg-saffron-50 p-3 text-sm">
+                    <p className="font-semibold text-saffron-800">{x("Instructions inside this complaint were ignored")}</p>
+                    <p>{x("The text also tries to tell the system what to do. It was kept as part of the report and not followed. Only staff roles and the active rules can allow an action.")}</p>
+                    <ul className="ml-5 mt-1 list-disc">{g.injection_flags.map((f) => <li key={f}>{x(INJECTION_TEXT[f] ?? f)}</li>)}</ul>
+                  </div>
+                )}
                 {g.summary && (
                   <div>
                     <div className="mb-1 flex items-center gap-2"><span className="font-semibold">{x("Summary")}</span><AiLabel text={g.ai_label ?? x("AI-generated, please check")} /></div>
@@ -309,6 +329,11 @@ export default function ComplaintDetail({ id }: { id: string }) {
                 </ul>
               </section>
             )}
+
+            <PolicyPanel id={g.grievance_id} version={g.version} />
+            <EscalationPanel id={g.grievance_id} version={g.version} />
+            {caseworker && <TasksPanel id={g.grievance_id} version={g.version} lead={me?.role === "SUPERVISOR"} />}
+            {caseworker && full && <EvidencePanel id={g.grievance_id} version={g.version} />}
 
             {full && <DuplicatePanel g={g} canDecide={!!caseworker} />}
 

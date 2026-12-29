@@ -7,9 +7,15 @@ import data.takrar.common
 confidence_threshold := 0.80
 
 # Empty object when the category is unknown, so the result is always defined (fail-closed).
-cat := object.get(data.categories, input.category_id, {})
+cat := object.get(common.categories, input.category_id, {})
 
-known_category if data.categories[input.category_id]
+known_category if common.categories[input.category_id]
+
+# Extension 01: a local rule for the exact (category, taluka) replaces department and deadline, and may add review.
+# require_review=false never removes a master protection (those reasons above stay).
+rule := object.get(common.local_rules, sprintf("%v|%v", [input.category_id, object.get(input, "taluka", "")]), {})
+
+reasons contains "R-LOCAL-REVIEW" if rule.require_review == true
 
 reasons contains "R-UNKNOWN-CATEGORY" if not known_category
 
@@ -43,7 +49,9 @@ decision := "AI_ROUTE" if {
 result := {
 	"decision": decision,
 	"reasons": sort([r | some r in reasons]),
-	"department_id": object.get(cat, "responsible_department_id", null),
-	"sla_days": object.get(cat, "sla_days", null),
+	"department_id": object.get(rule, "department_id", object.get(cat, "responsible_department_id", null)),
+	"sla_days": object.get(rule, "sla_days", object.get(cat, "sla_days", null)),
+	"local_rule": rule != {},
 	"policy_version": common.policy_version,
+	"data_version": common.data_version,
 }

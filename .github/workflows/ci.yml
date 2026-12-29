@@ -79,7 +79,10 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - name: Dependency audit (pip-audit)
         run: |
-          uvx pip-audit==2.10.1 -r backend/requirements.txt --strict
+          # CVE-2026-137940 (Pillow ImageMath divide on crafted TIFF): no fixed release yet; not reachable here -
+          # photos are decoded only as JPEG / PNG / WebP (app/evidence/images.py) and ImageMath is never used.
+          # Remove the ignore as soon as a fixed Pillow is pinned.
+          uvx pip-audit==2.10.1 -r backend/requirements.txt --strict --ignore-vuln CVE-2026-137940
           # the workers pin the CPU build "torch==X+cpu" (not on PyPI): audit the same version under its PyPI name
           for w in ai-worker cpu-worker; do
             sed -e 's/+cpu//' -e '/index-url/d' "$w/requirements.txt" > "/tmp/audit-$w.txt"

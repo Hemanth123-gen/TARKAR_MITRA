@@ -8,6 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.memory import retriever
 from app.config import get_settings
+from app.security import injection
+
+
+def _labelled(case: retriever.Case) -> dict:
+    found = injection.codes(case.snippet)
+    return {**asdict(case), **({"instructions_ignored": found} if found else {})}
 
 
 async def similar_cases(db: AsyncSession, text: str, embedding: list[float] | None) -> dict:
@@ -15,7 +21,8 @@ async def similar_cases(db: AsyncSession, text: str, embedding: list[float] | No
     keyword_hits = await retriever.keyword_search(db, text)
     merged = retriever.merge(vector_hits, keyword_hits)
     return {
-        "cases": [asdict(c) for c in merged],
+        # Extension 02: a past case that contains orders is still only evidence; it is labelled, never obeyed
+        "cases": [_labelled(c) for c in merged],
         "vector_categories": [c.category_id for c in vector_hits],
         "vector_hits": [(c.category_id, c.similarity) for c in vector_hits],
         "keyword_categories": [c.category_id for c in keyword_hits],

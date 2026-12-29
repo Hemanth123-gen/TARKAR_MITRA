@@ -6,6 +6,11 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Language = Literal["mr", "hi", "en"]
+# Extension 01: answers to the active policy's intake questions (checked against the ACTIVE field definitions on
+# the server; an invalid or missing answer is flagged for a follow-up, it never blocks filing)
+AnswerKey = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
+AnswerValue = Annotated[str, Field(max_length=200)] | int | float | bool
+Answers = Annotated[dict[AnswerKey, AnswerValue], Field(max_length=20)]
 StatusName = Literal["SUBMITTED", "ROUTED", "HUMAN_REVIEW", "ASSIGNED", "IN_PROGRESS", "RESOLVED", "CLOSED",
                      "REOPENED"]
 
@@ -33,6 +38,7 @@ class GrievanceCreate(BaseModel):
     danger_words: list[str] = Field(default_factory=list, max_length=10)
     confidence: float | None = Field(None, ge=0, le=1)
     consent: bool = Field(description="Citizen agreed to the privacy notice")
+    answers: Answers = Field(default_factory=dict)
 
     @field_validator("consent")
     @classmethod
@@ -148,6 +154,7 @@ class DraftConfirm(BaseModel):
     email: str = Field(max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
                        description="Required: the receipt, tracking link and status updates are e-mailed here")
     consent: bool
+    answers: Answers = Field(default_factory=dict)
     keep_other_issues: list[Annotated[str, Field(pattern=r"^C\d{3}$")]] | None = Field(
         None, max_length=2, description="Category IDs of the other problems to send too. Omit = all shown; [] = none")
 

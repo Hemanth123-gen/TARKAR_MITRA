@@ -90,7 +90,8 @@ class PartCreated:
 
 
 async def confirm_draft(db: AsyncSession, draft_id: str, *, edits: dict, citizen: dict,
-                        keep_other_issues: list[str] | None = None) -> tuple[svc.SubmitResult, str, list[PartCreated]]:
+                        keep_other_issues: list[str] | None = None,
+                        answers: dict | None = None) -> tuple[svc.SubmitResult, str, list[PartCreated]]:
     wf = await get_workflow()
     snapshot = await wf.aget_state(_config(draft_id))
     if not snapshot.values or "wait_confirm" not in (snapshot.next or ()):
@@ -122,6 +123,7 @@ async def confirm_draft(db: AsyncSession, draft_id: str, *, edits: dict, citizen
         summary=draft.get("summary_en") or None, severity=draft["severity"], urgency=draft["urgency"],
         people_affected=draft["people_affected"], vulnerability=draft["vulnerability"],
         sentiment=draft["sentiment"], danger_words=draft["danger_words"], confidence=llm_conf,
+        answers=dict(answers or {}),
     )
     if keep and await _any_sensitive(db, [data.category_id, *keep]):
         # one problem is confidential (e.g. women safety): the citizen's full words stay ONLY on the confidential
