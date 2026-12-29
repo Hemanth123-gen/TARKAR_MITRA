@@ -6,6 +6,7 @@
 
 Run:  LIVE=1 backend/.venv/Scripts/python -m pytest tests/scenarios/test_live_followup.py -q
 """
+import time
 import uuid
 
 import pytest
@@ -65,6 +66,9 @@ def test_silent_citizen_gets_two_reminders_and_the_case_is_never_closed():
         assert [r["number"] for r in reminders(gid)] == [1]
         check_at(HOURS + 2)  # running again does not send it twice
         assert len(reminders(gid)) == 1
+        end = time.time() + 30  # the e-mail leaves through the outbox a moment later
+        while not any("Reminder" in m["subject"] for m in mailpit_messages(c["email"], 0)) and time.time() < end:
+            time.sleep(1)
         assert any("Reminder" in m["subject"] for m in mailpit_messages(c["email"], 0))
         check_at(HOURS * 2 + 1)
         assert [r["number"] for r in reminders(gid)] == [1, 2]
