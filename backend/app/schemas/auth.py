@@ -8,11 +8,15 @@ class LoginIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     username: str = Field(min_length=3, max_length=60)
     password: str = Field(min_length=1, max_length=128)
+    portal: Literal["officer", "admin"] | None = None  # the login page used (/officer or /admin)
 
 
 class LoginStep(BaseModel):
-    next_step: str  # "totp" or "enroll"
-    step_token: str
+    next_step: str  # "totp" or "enroll", or "done" (2-step code switched off: signed in, tokens below)
+    step_token: str = ""
+    access_token: str | None = None
+    token_type: str = "bearer"  # noqa: S105 - OAuth token type name, not a secret
+    expires_in: int = 0
 
 
 class CodeIn(BaseModel):
@@ -32,45 +36,48 @@ class TokenOut(BaseModel):
     expires_in: int
 
 
-class MobileIn(BaseModel):
+class CitizenSignupIn(BaseModel):
+    """New citizen account: username, mobile, e-mail, password typed twice. No codes."""
     model_config = ConfigDict(extra="forbid")
+    username: str = Field(min_length=3, max_length=30)
     mobile: str = Field(min_length=10, max_length=16)
-    language: Literal["mr", "hi", "en"] | None = None  # language of the code message for a new number
+    email: str = Field(min_length=5, max_length=120)
+    password: str = Field(min_length=1, max_length=128)
+    confirm_password: str = Field(min_length=1, max_length=128)
+    language: Literal["mr", "hi", "en"] = "mr"
 
 
-class MobileCodeIn(BaseModel):
+class CitizenPasswordLoginIn(BaseModel):
+    """Log in: username + password + the account's mobile number (all three must match)."""
     model_config = ConfigDict(extra="forbid")
+    username: str = Field(min_length=3, max_length=30)
+    password: str = Field(min_length=1, max_length=128)
     mobile: str = Field(min_length=10, max_length=16)
-    code: str = Field(pattern=r"^\d{6}$")
 
 
 Gender = Literal["female", "male", "other", "prefer_not"]
 
 
 class CitizenLoginOut(BaseModel):
-    """Known number: a citizen token (+ the 30-day cookie). New number: needs_signup + a 15-minute sign-up pass."""
+    """A citizen token (+ the 30-day 'stay logged in' cookie)."""
     access_token: str | None = None
     token_type: str = "bearer"  # noqa: S105 - OAuth token type name, not a secret
     expires_in: int = 0
-    needs_signup: bool = False
-    signup_token: str | None = None
-    needs_details: bool = False  # filed complaints before the account existed: ask age etc. once
+    needs_details: bool = False
 
 
 class CitizenDetailsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=2, max_length=80)
-    age: int = Field(ge=0, le=150)  # 18-120 is checked with a clear message
+    age: int | None = Field(None, ge=0, le=150)  # optional; 18-120 is checked with a clear message
     gender: Gender | None = None
     language: Literal["mr", "hi", "en"]
-
-
-class CitizenRegisterIn(CitizenDetailsIn):
-    signup_token: str = Field(min_length=20, max_length=2000)
-    mobile: str = Field(min_length=10, max_length=16)
+    email: str | None = Field(None, max_length=120)
 
 
 class CitizenMeOut(BaseModel):
+    username: str | None = None
+    email: str | None = None
     name: str
     mobile: str          # masked: only the last 4 digits
     age: int | None

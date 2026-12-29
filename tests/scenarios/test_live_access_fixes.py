@@ -12,7 +12,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("LIVE") != "1", reason="live stac
 
 WALK_IN = {"language": "en", "channel": "WALK_IN", "complaint_text": "Street light not working near the bus stand.",
            "category_id": "C006", "taluka": "Nanded", "locality": "Test Nagar", "severity": 2, "urgency": 2,
-           "people_affected": 10, "confidence": 0.9, "consent": True}
+           "people_affected": 10, "confidence": 0.9, "consent": True, "email": "citizen.test@example.com"}
 
 
 def test_walk_in_without_staff_login_is_refused():

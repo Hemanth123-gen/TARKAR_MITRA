@@ -32,7 +32,7 @@ def draft(text: str, lang: str = "en") -> dict:
 
 
 def confirm(d: dict, **over) -> httpx.Response:
-    body = {"name": "Agent Test", "mobile": mobile(), "consent": True, **over}
+    body = {"name": "Agent Test", "mobile": mobile(), "consent": True, "email": "citizen.test@example.com", **over}
     if d["needs_category_choice"] and "category_id" not in body:
         body["category_id"] = d["category_id"]
     return client.post(f"/grievances/draft/{d['draft_id']}/confirm", json=body, timeout=120)
@@ -93,12 +93,12 @@ def test_duplicates_grouped_for_officer_confirmation():
     text = f"Huge pothole on Station Road near {landmark} in Degloor, two bikes fell today."
     first = client.post("/grievances", json={"name": "Dup One", "mobile": mobile(), "complaint_text": text,
                                              "category_id": "C001", "taluka": "Degloor", "confidence": 0.9,
-                                             "consent": True}).json()
+                                             "consent": True, "email": "citizen.test@example.com"}).json()
     second = client.post("/grievances", json={"name": "Dup Two", "mobile": mobile(),
                                               "complaint_text": text.replace("two bikes fell today",
                                                                              "a bike fell today"),
                                               "category_id": "C001", "taluka": "Degloor", "confidence": 0.9,
-                                              "consent": True}).json()
+                                              "consent": True, "email": "citizen.test@example.com"}).json()
     wait_processed(first["grievance_id"])
     wait_processed(second["grievance_id"])
     pwd = login("officer.pwd")
@@ -126,6 +126,7 @@ def test_confirmed_group_counts_different_citizens_once():
     text = f"Big pothole on the main road near {landmark} in Mukhed, vehicles are getting damaged."
     same_phone, other_phone = mobile(), mobile()
     base = {"category_id": "C001", "taluka": "Mukhed", "confidence": 0.9, "consent": True,
+            "email": "citizen.test@example.com",
             "severity": 3, "urgency": 3, "people_affected": 1}
     ids = []
     for name, phone, extra in (("Rep One", same_phone, ""), ("Rep One", same_phone, " Still not fixed."),

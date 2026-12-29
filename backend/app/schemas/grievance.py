@@ -16,7 +16,8 @@ class GrievanceCreate(BaseModel):
 
     name: str | None = Field(None, min_length=2, max_length=80)
     mobile: str | None = Field(None, min_length=10, max_length=16)
-    email: str | None = Field(None, max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    email: str = Field(max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+                       description="Required: the receipt, tracking link and status updates are e-mailed here")
     channel: Literal["TEXT", "VOICE", "WALK_IN"] = "TEXT"
     language: Language = "mr"
     complaint_text: str = Field(min_length=10, max_length=2000)
@@ -129,6 +130,8 @@ class DraftOut(BaseModel):
     confidence: float
     ai_available: bool
     needs_category_choice: bool = Field(description="True when the AI could not suggest a category reliably")
+    needs_detail: bool = Field(False, description="True when the text does not say WHAT is wrong"
+                               " (\"I have a problem\"): ask what exactly the problem is before filing")
     similar_cases_found: int
     other_issues: list[OtherIssueOut] = Field(
         default_factory=list, description="Other problems for OTHER departments; each becomes a linked ticket")
@@ -141,8 +144,9 @@ class DraftConfirm(BaseModel):
     taluka: str | None = Field(None, max_length=60)
     locality: str | None = Field(None, max_length=120)
     name: str = Field(min_length=2, max_length=80)
-    mobile: str = Field(min_length=10, max_length=16)
-    email: str | None = Field(None, max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    mobile: str | None = Field(None, min_length=10, max_length=16, description="Ignored: the account's number is used")
+    email: str = Field(max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+                       description="Required: the receipt, tracking link and status updates are e-mailed here")
     consent: bool
     keep_other_issues: list[Annotated[str, Field(pattern=r"^C\d{3}$")]] | None = Field(
         None, max_length=2, description="Category IDs of the other problems to send too. Omit = all shown; [] = none")

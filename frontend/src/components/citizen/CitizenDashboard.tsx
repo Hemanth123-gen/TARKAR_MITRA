@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import DetailsForm from "@/components/citizen/DetailsForm";
-import OtpForm from "@/components/citizen/OtpForm";
+import CitizenAuthForm from "@/components/citizen/CitizenAuthForm";
 import Spinner from "@/components/shared/Spinner";
 import Icon, { type IconName } from "@/components/site/Icon";
 import { useCitizen } from "@/hooks/useCitizen";
@@ -26,7 +26,7 @@ export default function CitizenDashboard({ children }: { children: ReactNode }) 
     return (
       <section className="mine"><div className="w acc-in">
         <h1>{s("dashLogin")}</h1><p className="lead">{s("dashLoginP")}</p>
-        <OtpForm solo />
+        <CitizenAuthForm solo />
       </div></section>
     );
   }

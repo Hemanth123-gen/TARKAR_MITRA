@@ -8,17 +8,20 @@ import { errorDetail } from "@/services/api";
 import { staffLogin, staffLoginTotp, staffTotpConfirm, staffTotpSetup } from "@/services/auth.service";
 
 /** Only allow same-site relative paths as the post-login destination (no open redirects). */
-function safeNext(next: string | null): string {
+function safeNext(next: string | null, home: string): string {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\") || next.startsWith("/login") || next.startsWith("/officer")) {
-    return "/dashboard";
+    return home;
   }
   return next;
 }
 
-export default function StaffLogin() {
+/** Staff sign in. /officer = officers, sensitive officer, supervisor; /admin = the admin account only (the
+ *  server refuses the wrong role on each page). The switch at the top moves between the two addresses. */
+export default function StaffLogin({ portal = "officer" }: { portal?: SignInAs }) {
   const router = useRouter();
   const params = useSearchParams();
-  const [as, setAs] = useState<SignInAs>(params.get("as") === "admin" ? "admin" : "officer");
+  const as = portal;
+  const setAs = (next: SignInAs) => { if (next !== portal) router.push(next === "admin" ? "/admin" : "/officer"); };
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -29,7 +32,7 @@ export default function StaffLogin() {
 
   async function done() {
     await ensureStaff(true);
-    router.replace(safeNext(params.get("next")));
+    router.replace(safeNext(params.get("next"), portal === "admin" ? "/admin" : "/dashboard"));
   }
 
   async function submitPassword() {
@@ -40,8 +43,12 @@ export default function StaffLogin() {
     setBusy(true);
     setError(null);
     try {
-      const s = await staffLogin(username.trim(), password);
+      const s = await staffLogin(username.trim(), password, portal);
       setPassword("");
+      if (s.next_step === "done") { // 2-step code switched off: signed in with the password
+        await done();
+        return;
+      }
       setStep({ kind: s.next_step, token: s.step_token });
       if (s.next_step === "enroll") setEnroll(await staffTotpSetup(s.step_token));
     } catch (err) {
@@ -72,59 +79,42 @@ export default function StaffLogin() {
 
   return (
     <SignInFrame as={as} onChange={setAs}>
-        <form className="space-y-4" noValidate onSubmit={(e) => {
+        <form className="signin-card" noValidate onSubmit={(e) => {
           e.preventDefault();
           void (step ? submitCode() : submitPassword());
         }}>
-          <h2 className="text-xl font-bold">{as === "admin" ? "Admin sign in · प्रशासक लॉगिन" : "Officer sign in · अधिकारी लॉगिन"}</h2>
+          <h2>{step ? "Enter your 2-step code" : "Sign in with your staff account"}</h2>
           {!step ? (
             <>
-              <div>
-                <label htmlFor="username" className="field-label">Username</label>
-                <input id="username" className="field" autoComplete="username" value={username} maxLength={60}
-                       onChange={(e) => setUsername(e.target.value)} />
-              </div>
-              <div>
-                <label htmlFor="password" className="field-label">Password</label>
-                <input id="password" type="password" className="field" autoComplete="current-password"
-                       value={password} maxLength={128} onChange={(e) => setPassword(e.target.value)} />
-              </div>
+              <label htmlFor="username">Username <span className="mr">· युजरनेम</span></label>
+              <input id="username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} maxLength={60}
+                     placeholder={as === "admin" ? "admin" : "e.g. officer.water"} onChange={(e) => setUsername(e.target.value)} />
+              <label htmlFor="password">Password <span className="mr">· पासवर्ड</span></label>
+              <input id="password" type="password" autoComplete="current-password"
+                     value={password} maxLength={128} onChange={(e) => setPassword(e.target.value)} />
             </>
           ) : (
             <>
               {step.kind === "enroll" && enroll && (
-                <div className="rounded-lg bg-saffron-50 p-3 text-sm">
-                  <p className="font-semibold">First sign-in: set up 2-step login.</p>
-                  <p>Add this key to your authenticator app (Google Authenticator, Aegis, FreeOTP…):</p>
-                  <p className="mt-1 break-all font-mono text-base">{enroll.secret}</p>
-                  <p className="mt-2 break-all text-xs text-muted">{enroll.otpauth_uri}</p>
+                <div className="signin-note">
+                  <p><b>First sign-in: set up 2-step login.</b> Add this key to your authenticator app:</p>
+                  <p className="signin-key">{enroll.secret}</p>
                 </div>
               )}
-              <div>
-                <label htmlFor="code" className="field-label">6-digit code from your authenticator app</label>
-                <input id="code" className="field font-mono text-xl tracking-widest" inputMode="numeric"
-                       autoComplete="one-time-code" maxLength={6} value={code} autoFocus
-                       onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-              </div>
+              <label htmlFor="code">6-digit code from your authenticator app</label>
+              <input id="code" className="signin-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} autoFocus
+                     onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
             </>
           )}
-          {error && <ErrorBox message={error} />}
-          <div className="flex flex-wrap gap-3">
-            <button type="submit" className="btn-primary" disabled={busy}>
-              {busy ? "Please wait…" : step ? "Verify code" : "Continue"}
+          {error && <div className="signin-error"><ErrorBox message={error} /></div>}
+          <button type="submit" className="signin-btn" disabled={busy}>
+            {busy ? "Please wait…" : step ? "Verify code" : "Sign in"}
+          </button>
+          {step && (
+            <button type="button" className="signin-again" onClick={() => { setStep(null); setEnroll(null); setCode(""); }}>
+              Start again
             </button>
-            {step && (
-              <button type="button" className="btn-ghost" onClick={() => {
-                setStep(null);
-                setEnroll(null);
-                setCode("");
-              }}>
-                Start again
-              </button>
-            )}
-          </div>
-          <p className="text-sm text-muted">Access is logged. Citizens do not need to sign in to file a complaint.</p>
-          {as === "officer" && <p className="text-sm text-muted">Your department comes from your account.</p>}
+          )}
         </form>
     </SignInFrame>
   );

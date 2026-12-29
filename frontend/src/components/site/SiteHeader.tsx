@@ -59,7 +59,7 @@ export default function SiteHeader() {
       <div className="hr w">
         <nav className="l" aria-label={s("menu")} onClick={close}>
           {home ? <><a href="#problem">{s("nNum")}</a><a href="#why">{s("nWhy")}</a><a href="#app">{s("nApp")}</a></>
-            : <><Link href="/chat">{s("off")}</Link><Link href="/citizen/complaints">{s("nMine")}</Link></>}
+            : <Link href="/citizen/complaints">{s("nMine")}</Link>}
           <Link href="/tracking">{t.track}</Link>
           {/* the buttons on the right are hidden on small phones: the menu carries them there */}
           {loggedIn ? <><Link className="sm" href="/citizen">{s("acc")}</Link><button className="sm" type="button" onClick={() => void logout()}>{s("out")}</button></>

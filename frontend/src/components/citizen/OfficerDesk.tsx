@@ -45,6 +45,7 @@ export default function OfficerDesk() {
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null); // number of the newest complaint, for the list below
   const [waitLine, setWaitLine] = useState<string | null>(null); // what the officer says while the letter is written
+  const [askedWhat, setAskedWhat] = useState(false); // "what exactly is the problem?" was asked for this complaint
   const waitAudio = useRef<HTMLAudioElement | null>(null);
   const alive = useRef(true);
   const env = useRef<HTMLDivElement>(null);
@@ -124,6 +125,7 @@ export default function OfficerDesk() {
     setPicked(null);
     setText("");
     setTried(false);
+    setAskedWhat(false);
     await putAway();
     if (!alive.current) return;
     if (env.current && list.current && !calmMotion()) { // the envelope flies down to "My complaints"
@@ -155,7 +157,17 @@ export default function OfficerDesk() {
     try {
       const draft = await createDraft(typed, lang, "TEXT");
       stopWait();
-      if (alive.current) await showDraft(draft, typed);
+      if (!alive.current) return;
+      if (draft.needs_detail && !askedWhat) {
+        // "I have a problem, please help": no letter yet. Ask what exactly is wrong (same clip as the voice line);
+        // the typed words stay, the citizen adds the problem and sends again. Asked once: the second time the
+        // letter opens and the citizen must choose the category themselves.
+        setAskedWhat(true);
+        if (!voice.muted) new Audio(`/api/v1/voice/audio/${lang}/ask_problem.wav`).play().catch(() => undefined);
+        box.current?.focus();
+        return;
+      }
+      await showDraft(draft, typed);
     } catch (err) {
       stopWait();
       setError(citizenError(err, t));
@@ -170,7 +182,8 @@ export default function OfficerDesk() {
     : s(mode === "speak" ? "sSpeak" : mode === "listen" ? "sListen" : mode === "think" ? "sThink" : "sIdle");
   const created = paper?.kind === "receipt" ? paper.created : null;
   const says = created ? (created.status === "HUMAN_REVIEW" ? t.msgReview : created.status === "SUBMITTED" ? t.msgReceived : t.msgSent)
-    : paper ? s("o2") : busy && waitLine ? waitLine : voice.active && voice.line ? voice.line : s("hello");
+    : paper ? s("o2") : busy && waitLine ? waitLine : voice.active && voice.line ? voice.line
+    : askedWhat ? s("askWhat") : s("hello");
   const readback = paper?.kind === "draft" && paper.spoken ? voice.readback : null; // text too, for people who cannot hear well
   const heard = voice.partial || voice.words;
 

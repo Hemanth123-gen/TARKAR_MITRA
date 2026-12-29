@@ -1,23 +1,23 @@
 "use client";
 import { useState } from "react";
-import { ensureCitizen, setCitizenMe } from "@/lib/citizen-store";
+import { setCitizenMe } from "@/lib/citizen-store";
 import { citizenError } from "@/lib/errors";
 import { LANGS } from "@/lib/i18n";
 import { useSite } from "@/lib/site-text";
 import { ApiError } from "@/services/api";
-import { citizenRegister, updateMyDetails } from "@/services/auth.service";
+import { updateMyDetails } from "@/services/auth.service";
 import type { CitizenDetails, Gender } from "@/types/api";
 
 const GENDERS: Gender[] = ["female", "male", "other", "prefer_not"];
 
-/** Citizen details: sign up (new number), complete once (had complaints before), or edit (My details). 18+ only. */
-export default function DetailsForm({ mode, initial, mobile, signupToken, onDone, flat = false }: {
-  mode: "signup" | "complete" | "edit"; initial?: Partial<CitizenDetails>; mobile?: string; signupToken?: string;
-  onDone?(): void; flat?: boolean;
+/** My details: name, e-mail (required: receipts and updates go there), age (optional, 18+), gender, language. */
+export default function DetailsForm({ mode, initial, onDone, flat = false }: {
+  mode: "complete" | "edit"; initial?: Partial<CitizenDetails>; onDone?(): void; flat?: boolean;
 }) {
   const { s, t, lang } = useSite();
   const [name, setName] = useState(initial?.name ?? "");
   const [age, setAge] = useState(initial?.age ? String(initial.age) : "");
+  const [email, setEmail] = useState(initial?.email ?? "");
   const [gender, setGender] = useState<Gender | "">(initial?.gender ?? "");
   const [language, setLanguage] = useState<CitizenDetails["language"]>(
     (initial?.language as CitizenDetails["language"]) ?? lang);
@@ -26,24 +26,20 @@ export default function DetailsForm({ mode, initial, mobile, signupToken, onDone
   const [saved, setSaved] = useState(false);
 
   async function submit() {
-    const years = Number(age);
+    const years = age ? Number(age) : null;
     if (name.trim().length < 2) return setError(t.errName);
-    if (!Number.isInteger(years) || years < 18 || years > 120) return setError(s("ageErr"));
-    const details: CitizenDetails = { name: name.trim(), age: years, gender: gender || null, language };
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return setError(s("eEmail"));
+    if (years !== null && (!Number.isInteger(years) || years < 18 || years > 120)) return setError(s("ageErr"));
+    const details: CitizenDetails = { name: name.trim(), age: years, gender: gender || null, language, email: email.trim() };
     setBusy(true);
     setError(null);
     setSaved(false);
     try {
-      if (mode === "signup" && signupToken && mobile) {
-        await citizenRegister(signupToken, mobile, details);
-        await ensureCitizen(true);
-      } else {
-        setCitizenMe(await updateMyDetails(details));
-      }
+      setCitizenMe(await updateMyDetails(details));
       setSaved(mode === "edit");
       onDone?.();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 422 && years < 18 ? s("ageErr") : citizenError(err, t));
+      setError(err instanceof ApiError && err.status === 422 && years !== null && years < 18 ? s("ageErr") : citizenError(err, t));
     } finally {
       setBusy(false);
     }
@@ -51,9 +47,12 @@ export default function DetailsForm({ mode, initial, mobile, signupToken, onDone
 
   return (
     <form className={`acf${flat ? " flat" : ""}`} noValidate onSubmit={(e) => { e.preventDefault(); if (!busy) void submit(); }}>
-      {mode !== "edit" && <div><h3>{s(mode === "signup" ? "suH" : "ndH")}</h3><p className="sub">{s(mode === "signup" ? "suP" : "ndP")}</p></div>}
+      {mode !== "edit" && <div><h3>{s("ndH")}</h3><p className="sub">{s("ndP")}</p></div>}
       <div><label htmlFor="acc-name">{s("fName")}</label>
         <input id="acc-name" value={name} maxLength={80} autoComplete="name" onChange={(e) => setName(e.target.value)} /></div>
+      <div><label htmlFor="acc-email">{s("emailL")}</label>
+        <input id="acc-email" type="email" value={email} maxLength={120} autoComplete="email" onChange={(e) => setEmail(e.target.value)} />
+        <small className="hint2">{s("emailH")}</small></div>
       <div className="row2">
         <div><label htmlFor="acc-age">{s("fAge")}</label>
           <input id="acc-age" value={age} inputMode="numeric" maxLength={3} onChange={(e) => setAge(e.target.value.replace(/\D/g, ""))} /></div>
@@ -68,7 +67,7 @@ export default function DetailsForm({ mode, initial, mobile, signupToken, onDone
           {LANGS.map((l) => <option key={l.code} value={l.code} lang={l.code}>{l.label}</option>)}
         </select></div>
       <p role="status" className={error ? "bad" : saved ? "ok" : "sub"}>{error ?? (saved ? s("saved") : "")}</p>
-      <button className="bt" type="submit" disabled={busy}>{busy ? t.loading : s(mode === "signup" ? "suB" : "save")}</button>
+      <button className="bt" type="submit" disabled={busy}>{busy ? t.loading : s("save")}</button>
     </form>
   );
 }

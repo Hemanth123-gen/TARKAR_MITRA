@@ -11,7 +11,9 @@ MissingField = Literal["place", "problem", "since_when"]
 # Danger words (plan: violence, child safety, threat, electric shock, fire, self-harm) in en / hi / mr,
 # including common romanised spellings. Found words raise priority; OPA sends the case to a human.
 DANGER_WORDS: dict[str, list[str]] = {
-    "electric_shock": ["live wire", "electric shock", "current lag", "nanga taar", "naked wire", "करंट",
+    "electric_shock": ["live wire", "live electric wire", "exposed wire", "fallen wire", "wire has fallen",
+                       "wire fell", "hanging wire", "electric shock", "current lag", "nanga taar", "naked wire", "करंट",
+                       "तार पडली", "तार तुटली", "तार तुटून", "तार गिर", "तार टूट",
                        "बिजली का झटका", "नंगा तार", "विजेचा धक्का", "उघडी तार", "उघडी वायर"],
     "fire": ["fire", "burning", "aag lag", "आग लग", "आग लाग", "आगीत", "आगीमुळे", "जल रहा", "जळत आहे", "जळाले"],
     "gas_explosion": ["gas leak", "explosion", "गैस रिसाव", "विस्फोट", "गॅस गळती", "स्फोट"],

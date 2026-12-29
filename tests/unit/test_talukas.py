@@ -11,8 +11,10 @@ def test_wrong_model_taluka_is_replaced_by_the_one_the_citizen_wrote():
 
 
 def test_no_guessing_when_the_text_is_unclear():
-    assert t.correct("Hadgaon", "Water is not coming since three days") == "Hadgaon"  # nothing named: keep model
-    assert t.correct("Biloli", "the road between Loha and Kinwat is broken") == "Biloli"  # two named: no guess
+    assert t.correct("Hadgaon", "Water is not coming since three days") is None  # nothing named: never invent one
+    assert t.correct("Nanded", "माझी एक तक्रार आहे") is None  # the service is in Nanded: not a reason to file there
+    assert t.correct("Biloli", "the road between Loha and Kinwat is broken") is None  # two named, model neither
+    assert t.correct("Loha", "the road between Loha and Kinwat is broken") == "Loha"   # model picked a named one
     assert t.correct(None, "The road near the lohar (blacksmith) shop is broken") is None  # whole words only
 
 

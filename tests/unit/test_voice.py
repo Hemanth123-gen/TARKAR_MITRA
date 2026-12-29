@@ -163,7 +163,8 @@ def test_after_the_name_the_ai_answer_decides_the_last_questions():
 
 def test_unclear_problem_is_asked_once_and_the_ai_runs_again():
     d = dialogue_manager.Dialogue("en")
-    d.next_prompt("Something is wrong near our house in Loha, Kapshi village")
+    assert d.next_prompt("Something is wrong near our house in Loha, Kapshi village") == "ask_problem"
+    assert d.next_prompt("it is just a normal problem sir") == "ask_name"  # asked once; the AI judges the rest
     d.next_prompt("Asha")
     assert d.after_ai({"needs_category_choice": True, "missing": []}) == "ask_problem"
     assert d.next_prompt("the drain is blocked and dirty water is on the road") == AI and d.redo_ai
@@ -221,10 +222,10 @@ def test_only_a_named_village_counts(said, name):
 
 def test_fixed_order_and_unclear_answers_are_asked_again_at_most_twice():
     d = dialogue_manager.Dialogue("en")
-    said = [("water", "ask_problem"),                # too short: tell me more
-            ("no", "again:ask_problem"),             # still unclear: say it again (1)
-            ("tap", "again:ask_problem"),            # (2)
-            ("dry", "ask_taluka"),                   # 4 words now; anyway at most twice -> the order goes on
+    said = [("problem", "ask_problem"),              # names nothing: what exactly is the problem?
+            ("please", "again:ask_problem"),         # still unclear: say it again (1)
+            ("help", "again:ask_problem"),           # (2)
+            ("tap dry", "ask_taluka"),               # names the problem now -> the order goes on
             ("umm", "again:ask_taluka"), ("hmm", "again:ask_taluka"),
             ("ok", "ask_village"),                   # given up on the taluka after two repeats
             ("Kapshi", "ask_name"),

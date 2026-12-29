@@ -19,7 +19,6 @@ from app.database.models import FeatureFlag
 
 # Known features and what they do. New judge features are added here (default OFF).
 KNOWN: dict[str, str] = {
-    "citizen_email_verification": "Citizens may add an e-mail address, used only after a 6-digit code check",
     "public_hotspot_map": "Public page with complaint counts per taluka (aggregated, no personal data)",
 }
 
@@ -33,7 +32,9 @@ async def ensure_known(db: AsyncSession) -> None:
 
 
 async def all_flags(db: AsyncSession) -> list[FeatureFlag]:
-    return list((await db.scalars(select(FeatureFlag).order_by(FeatureFlag.key))).all())
+    """Only features that still exist (a removed feature's old row stays for the audit trail, but is not shown)."""
+    rows = await db.scalars(select(FeatureFlag).where(FeatureFlag.key.in_(list(KNOWN))).order_by(FeatureFlag.key))
+    return list(rows.all())
 
 
 async def push_to_opa(db: AsyncSession) -> bool:
