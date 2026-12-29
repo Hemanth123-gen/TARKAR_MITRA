@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     llm_backup_model: str = "qwen3:1.7b"
     embed_model: str = "bge-m3"
     llm_timeout_seconds: float = 25.0
+    # Extension 04: small vision model (multimodal, already used locally) that describes before / after photos.
+    # Only the laptop GPU worker / primary Ollama run it; the CPU backup has no vision model -> "not available".
+    vision_model: str = "gemma3:4b"
+    vision_timeout_seconds: float = 90.0
     embed_timeout_seconds: float = 30.0  # first call loads bge-m3 into memory
 
     # ---- agent thresholds (plan values; tuned on the test set) ----

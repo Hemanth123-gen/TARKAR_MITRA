@@ -23,6 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock import business_now
 from app.core.unit_of_work import UnitOfWork
 from app.database.models import Alert, Category, Grievance
+from app.escalation import service as escalation
+from app.followup import service as followup
 
 # escalation chain: 1 = department head, 2 = district office, 3 = Collector (never beyond)
 MAX_ESCALATION = 3
@@ -40,6 +42,8 @@ class ScanResult:
     scanned: int = 0
     warnings: int = 0
     escalations: int = 0
+    reminders: int = 0   # Extension 05: reminder e-mails to silent citizens
+    silent_flagged: int = 0
 
 
 def classify(now: datetime, due: datetime, sla_days: int, delay_risk: float | None) -> tuple[str | None, int]:
@@ -78,8 +82,7 @@ async def scan(db: AsyncSession) -> ScanResult:
     for gid, due, risk, sla_days, esc in rows:
         kind, periods = classify(now, due, sla_days, float(risk) if risk is not None else None)
         if kind is not None:
-            due_now.append((gid, due, kind, periods,
-                            min(MAX_ESCALATION, max(esc, periods)) if kind == "SLA_BREACH" else esc))
+            due_now.append((gid, due, kind, periods, 1 if kind == "SLA_BREACH" else esc))
     # one query: which of these alerts exist already? (re-runs then cost one SELECT, not one lock per ticket)
     if due_now:
         sent = set((await db.execute(select(Alert.grievance_id, Alert.kind, Alert.level).where(
@@ -101,6 +104,9 @@ async def scan(db: AsyncSession) -> ScanResult:
                     result.escalations += 1
                 elif applied:
                     result.warnings += 1
+    result.escalations += await escalation.scan_levels(db, now)  # missed supervisor / senior officer deadlines
+    follow = await followup.scan(db, now)  # Extension 05: silent citizens (reminders; urgent ones to a person)
+    result.reminders, result.silent_flagged = follow.reminders, follow.flagged
     return result
 
 
@@ -111,7 +117,9 @@ async def _apply(db: AsyncSession, gid: str, kind: str, periods: int, due: datet
                             .execution_options(populate_existing=True))
         if g is None or g.status not in OPEN:
             return False
-        level = min(MAX_ESCALATION, max(g.escalation_level, periods)) if kind == "SLA_BREACH" else g.escalation_level
+        # Extension 07: one breach alert for the department; the climb (supervisor -> senior officer -> human
+        # intervention) runs on each level's own deadline in escalation.service
+        level = 1 if kind == "SLA_BREACH" else g.escalation_level
         inserted = await db.execute(
             insert(Alert).values(grievance_id=gid, kind=kind, level=level,
                                  audience="SENSITIVE_OFFICER" if g.sensitive else "DEPARTMENT",
@@ -120,17 +128,9 @@ async def _apply(db: AsyncSession, gid: str, kind: str, periods: int, due: datet
             .on_conflict_do_nothing(constraint="uq_alert_once").returning(Alert.id))
         if inserted.scalar() is None:
             return False  # already alerted for this level
-        if kind == "SLA_BREACH" and level > g.escalation_level:
-            before = g.escalation_level
-            g.escalation_level = level
-            g.version += 1
-            payload = {"grievance_id": gid, "category_id": g.category_id, "department_id": g.department_id,
-                       "priority": g.priority, "escalation_level": level, "reason": "SLA deadline passed",
-                       "sensitive": g.sensitive}
-            uow.outbox("grievance.escalated", gid, payload, idempotency_key=f"{gid}:sla-escalated:{level}")
-            await uow.audit(actor_type="SYSTEM", actor_id="sla-checker", action="SLA_ESCALATED",
-                            record_type="grievance", record_id=gid,
-                            summary=f"Deadline passed; escalation level {before} -> {level}")
+        if kind == "SLA_BREACH" and g.escalation_level == 0:
+            await escalation.escalate(db, gid, trigger="DEADLINE", trigger_key="deadline:L0",
+                                      reason="the duty officer's deadline passed")
         else:
             await uow.audit(actor_type="SYSTEM", actor_id="sla-checker", action=f"ALERT_{kind}",
                             record_type="grievance", record_id=gid,

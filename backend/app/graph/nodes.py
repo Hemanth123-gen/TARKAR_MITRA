@@ -60,7 +60,8 @@ async def gate1(state: GrievanceState) -> dict:
                     g.embedding = emb
         res = await run_step(db, "policy_gate_1", lambda: policy_agent.gate(
             gid, gate_no=1, category_id=g.category_id, confidence=state.get("llm_confidence"),
-            danger_words=list(g.danger_words or [])), trace_id=trace, span_input={"grievance_id": gid}, session_id=gid)
+            danger_words=list(g.danger_words or []), taluka=g.taluka),
+            trace_id=trace, span_input={"grievance_id": gid}, session_id=gid)
         if res.output["outcome"] == "HUMAN_REVIEW":
             await db.rollback()
             await sm.transition(db, gid, sm.Status.HUMAN_REVIEW, sm.Actor(role="AI_SYSTEM", id="policy-agent"),
@@ -123,7 +124,8 @@ async def gate2(state: GrievanceState) -> dict:
         confidence = float(g.confidence) if g.confidence is not None else None
         res = await run_step(db, "policy_gate_2", lambda: policy_agent.gate(
             gid, gate_no=2, category_id=g.category_id, confidence=confidence,
-            danger_words=list(g.danger_words or [])), trace_id=trace, span_input={"grievance_id": gid}, session_id=gid)
+            danger_words=list(g.danger_words or []), taluka=g.taluka),
+            trace_id=trace, span_input={"grievance_id": gid}, session_id=gid)
         to = sm.Status.ROUTED if res.output["outcome"] == "AI_ROUTE" else sm.Status.HUMAN_REVIEW
         why = ", ".join(res.rule_ids) or "no blocking rule"
         await db.rollback()

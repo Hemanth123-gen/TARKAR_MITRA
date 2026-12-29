@@ -24,8 +24,10 @@ from app.database.models import (
     StaffUser,
     TrackingLink,
 )
-from app.security import encryption, passwords, tracking_links
-from app.services import identity_masking, priority_service, sla_service
+from app.escalation import service as escalation
+from app.policy_updates import service as policy_updates
+from app.security import encryption, injection, passwords, tracking_links
+from app.services import identity_masking, priority_service
 
 PUBLIC_STATUS_LABEL = {
     "SUBMITTED": "Received", "ROUTED": "Sent to department", "HUMAN_REVIEW": "Under officer review",
@@ -63,6 +65,7 @@ class SubmitInput:
     is_demo: bool = False
     parent_grievance_id: str | None = None  # set on the linked part tickets of a multi-department complaint
     embedding: list[float] | None = None    # part tickets: embedding of the part's own summary
+    answers: dict = field(default_factory=dict)  # Extension 01: answers to the active policy's intake questions
 
 
 @dataclass
@@ -148,8 +151,22 @@ async def create_ticket(db: AsyncSession, data: SubmitInput, trace_id: str | Non
         if data.channel == "WALK_IN" and not data.mobile:
             pin = f"{secrets.randbelow(1_000_000):06d}"
             g.backup_pin_hash = passwords.hash_secret(pin)
+        # Extension 01: the ACTIVE policy decides department, deadline (local rules), review and the intake
+        # questions; the answers are kept and anything missing is flagged for a follow-up (never blocks filing)
+        g.answers = dict(data.answers or {})
+        policy_updates.apply_rules(g, await policy_updates.active(db), submitted=now_business)
+        # Extension 02: orders written inside the complaint ("give me admin access", "close this case") are only
+        # labelled for the officer and logged; the real problem is filed as normal and nothing they ask is done
+        found = injection.scan(g.complaint_text)
+        g.injection_flags = [f.code for f in found]
         db.add(g)
         await db.flush()
+        if found:
+            await uow.audit(actor_type="SYSTEM", actor_id="intake", action="INSTRUCTIONS_IGNORED",
+                            record_type="grievance", record_id=gid,
+                            summary="Instructions inside the complaint were kept as text and not followed: "
+                                    f"{injection.explain(found)}. No permission, role, status or rule was changed; "
+                                    "the complaint itself is processed as normal.", trace_id=trace_id)
         uow.status_history(gid, None, sm.Status.SUBMITTED, actor_type="CITIZEN",
                            actor_id=str(citizen.id) if citizen else None, reason="Citizen confirmed the complaint",
                            rule_ids=[])
@@ -225,7 +242,42 @@ async def public_view(db: AsyncSession, g: Grievance) -> dict:
         "linked_tickets": linked,
         "overall_progress": (f"{sum(s in done for s in family)} of {len(family)} parts resolved"
                              if linked else None),
+        # Extension 01: questions the active local rules still need answered (no personal data in them)
+        "questions": await _open_questions(db, g),
     }
+
+
+async def _open_questions(db: AsyncSession, g: Grievance) -> list[dict]:
+    need = [*(g.missing_fields or []), *(g.invalid_fields or [])]
+    if not need or g.status in ("RESOLVED", "CLOSED"):
+        return []
+    snap = await policy_updates.active(db)
+    return [{"field_id": f, "invalid": f in (g.invalid_fields or []), **snap.fields[f]} for f in need
+            if f in snap.fields]
+
+
+async def answer_questions(db: AsyncSession, grievance_id: str, citizen_id: str, answers: dict) -> Grievance:
+    """The citizen adds the details the active local rules ask for. Only their own open case; only asked fields."""
+    g = await db.get(Grievance, grievance_id)
+    if g is None or str(g.citizen_id) != citizen_id:
+        raise ServiceError(404, "Complaint not found")
+    if g.status in ("RESOLVED", "CLOSED"):
+        raise ServiceError(409, "This complaint is already finished")
+    snap = await policy_updates.active(db)
+    eff = policy_updates.ps.effective(snap, g.category_id, g.taluka)
+    asked = set(eff.required_fields if eff else [])
+    extra = set(answers) - asked
+    if extra:
+        raise ServiceError(422, f"Not asked for this complaint: {', '.join(sorted(extra))[:200]}")
+    async with UnitOfWork(db) as uow:
+        g.answers = {**(g.answers or {}), **answers}
+        g.missing_fields, g.invalid_fields = policy_updates.ps.check_answers(snap, eff.required_fields, g.answers)
+        g.version += 1
+        await uow.audit(actor_type="CITIZEN", actor_id=citizen_id, action="DETAILS_ADDED", record_type="grievance",
+                        record_id=g.grievance_id, policy_version=snap.version,
+                        summary=f"Citizen answered {', '.join(sorted(answers))}; still needed: "
+                                f"{', '.join(g.missing_fields + g.invalid_fields) or 'nothing'}")
+    return g
 
 
 async def citizen_feedback(db: AsyncSession, grievance_id: str, citizen_id: str | None, fixed: bool,
@@ -244,11 +296,15 @@ async def dispute(db: AsyncSession, grievance_id: str, citizen_id: str | None, r
     result = await sm.transition(
         db, grievance_id, sm.Status.REOPENED, sm.Actor(role="CITIZEN", id=citizen_id),
         reason=f"Dispute: {reason[:300]}",
-        updates={"escalation_level": lambda g: min(sla_service.MAX_ESCALATION, g.escalation_level + 1),
-                 "citizen_confirmed_resolution": False},
-        extra_events=[("grievance.escalated", {"reason": "citizen dispute"})],
+        updates={"citizen_confirmed_resolution": False},
     )
-    return result.grievance
+    # Extension 07: the same complaint is reopened AND moves up one level (supervisor, then senior officer) with a
+    # new deadline; one escalation per dispute (the key carries the version the dispute was made on)
+    g = result.grievance
+    await escalation.escalate(db, grievance_id, trigger="DISPUTE", trigger_key=f"dispute:v{g.version}",
+                              reason="citizen dispute: problem not fixed")
+    await db.refresh(g)
+    return g
 
 
 async def _shorten_tracking_links(db: AsyncSession, grievance_id: str) -> None:
@@ -295,7 +351,9 @@ async def staff_view(db: AsyncSession, g: Grievance, actor: sm.Actor) -> dict | 
         return view
     citizen = await db.get(Citizen, g.citizen_id) if g.citizen_id else None
     name = encryption.decrypt(citizen.name_enc) if citizen else None
-    text_out = g.complaint_text if level == "FULL" else identity_masking.mask_text(g.complaint_text, [name or ""])
+    # Extension 02: phone / Aadhaar / e-mail / PAN typed inside the text are masked on every screen; the name too
+    # unless the officer may see the full case
+    text_out = identity_masking.mask_text(g.complaint_text, [] if level == "FULL" else [name or ""])
     view.update({
         "subcategory": category.subcategory if category else None, "complaint_text": text_out,
         "summary": g.summary, "language": g.language, "channel": g.channel, "taluka": g.taluka,
@@ -311,6 +369,7 @@ async def staff_view(db: AsyncSession, g: Grievance, actor: sm.Actor) -> dict | 
         "llm_confidence": float(g.llm_confidence) if g.llm_confidence is not None else None,
         "delay_risk": float(g.delay_risk) if g.delay_risk is not None else None,
         "delay_risk_basis": g.delay_risk_basis, "recurrence": g.recurrence, "trace_id": g.trace_id,
+        "injection_flags": list(g.injection_flags or []),
     })
     if level == "FULL" and citizen:
         view["complainant"] = {"name": name, "mobile": encryption.mask_mobile(encryption.decrypt(citizen.mobile_enc))}

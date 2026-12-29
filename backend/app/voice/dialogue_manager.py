@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 
 from app.core import fields, problem_words, talukas
 from app.core.talukas import TALUKAS
+from app.voice import policy_questions
 
 MAX_NOT_HEARD = 2
 UNSURE_BELOW = 0.4               # AI confidence under this (or no category at all): ask once more about the problem
@@ -117,6 +118,7 @@ def clean_name(text: str) -> str | None:
 
 AI_CHECK = "ai_check"  # not a prompt: the code questions are done, websocket.py asks the AI draft what is missing
 AGAIN = "again:"      # "again:<question>": say "please say it again", then the same question once more
+POLICY = "policy:"    # "policy:<field_id>": a question of the active district rules (Extension 01), spoken by Piper
 MAX_AGAIN = 2         # an unclear answer is asked again at most twice; then go on (everything can be fixed on screen)
 
 
@@ -164,6 +166,9 @@ class Dialogue:
     name: str | None = None
     redo_ai: bool = False                                     # more problem detail came after the AI ran
     finished: bool = False
+    # Extension 01: questions the ACTIVE district rules ask for this problem (set by websocket.py from the draft)
+    policy: list[dict] | None = None
+    answers: dict = field(default_factory=dict)
 
     @property
     def complaint(self) -> str:
@@ -216,6 +221,14 @@ class Dialogue:
             if since_answer_ok(answer):
                 self.since = answer
             return AI_CHECK
+        elif question and question.startswith(POLICY):  # a question from the active district rules
+            spec = self._spec(question[len(POLICY):])
+            value = policy_questions.parse(spec, answer) if spec else None
+            if value is None and (again := self._again(question)):
+                return again
+            if spec and value is not None:
+                self.answers[spec["field_id"]] = value
+            return AI_CHECK
         elif question == "ask_more":  # asked because the AI found the problem unclear
             if len(_words(answer)) < 3 and (again := self._again(question)):
                 return again
@@ -263,7 +276,7 @@ class Dialogue:
         if question == "ask_name":
             self.asking_name = False
             return AI_CHECK
-        if question in ("ask_since", "ask_more"):
+        if question in ("ask_since", "ask_more") or question.startswith(POLICY):
             return AI_CHECK
         return self._next_question()
 
@@ -284,7 +297,30 @@ class Dialogue:
             self.asked.add("ask_since")
             self.pending = "ask_since"
             return "ask_since"
-        return self._finish()
+        return self._next_policy_question(draft) or self._finish()
+
+    def _spec(self, field_id: str) -> dict | None:
+        return next((q for q in self.policy or [] if q["field_id"] == field_id), None)
+
+    def _next_policy_question(self, draft: dict) -> str | None:
+        """Extension 01: the next question of the active district rules, asked by voice (at most MAX_SPOKEN; the
+        rest stay on the letter). 'days_seen' is taken from what was already said about since when."""
+        spoken = sum(1 for k in self.asked if k.startswith(POLICY))
+        for q in self.policy or []:
+            fid, key = q["field_id"], POLICY + q["field_id"]
+            if fid in self.answers or key in self.asked:
+                continue
+            if fid == "days_seen":
+                known = policy_questions.from_since(q, draft.get("problem_since") or self.since)
+                if known is not None:
+                    self.answers[fid] = known
+                    continue
+            if spoken >= policy_questions.MAX_SPOKEN:
+                return None
+            self.asked.add(key)
+            self.pending = key
+            return key
+        return None
 
     def spoken_details(self) -> dict[str, str | None]:
         """Taluka (matched by code to the Nanded list), village/ward (as said) and since when, from the answers."""

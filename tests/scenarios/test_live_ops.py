@@ -5,6 +5,7 @@ Run:  LIVE=1 backend/.venv/Scripts/python -m pytest tests/scenarios -q
 """
 import time
 import uuid
+from datetime import datetime
 
 import pytest
 
@@ -52,8 +53,12 @@ def test_worker_details_need_supervisor():
 def test_sla_warning_then_escalation_with_demo_clock():
     gid = new_ticket("C001", f"Deep pothole near {uuid.uuid4().hex[:6]} temple road, Degloor; bikes slipping.")
     sup = h(login("supervisor"))
+    # the deadline comes from the active policy (V1: 5 days; a policy update / local rule can change it)
+    case = client.get(f"/grievances/{gid}", headers=sup).json()
+    sla_hours = (datetime.fromisoformat(case["sla_due_at"]) - datetime.fromisoformat(case["created_at"])
+                 ).total_seconds() / 3600
     try:
-        set_clock(5 * 24 * 0.8)  # C001 SLA = 5 days -> 80% used
+        set_clock(sla_hours * 0.8)  # 80% of the deadline used
         assert client.post("/demo/sla-check", headers=sup, timeout=120).status_code == 200
         alerts = alerts_for("officer.pwd", gid)
         mine = [a for a in alerts if a["grievance_id"] == gid]
@@ -63,7 +68,7 @@ def test_sla_warning_then_escalation_with_demo_clock():
         again = [a for a in alerts_for("officer.pwd", gid) if a["grievance_id"] == gid]
         assert len(again) == 1
 
-        set_clock(5 * 24 + 2)  # deadline passed
+        set_clock(sla_hours + 2)  # deadline passed
         client.post("/demo/sla-check", headers=sup, timeout=120)
         kinds = {a["kind"] for a in alerts_for("officer.pwd", gid)
                  if a["grievance_id"] == gid}
