@@ -11,7 +11,7 @@ import { useVoice } from "@/hooks/useVoice";
 import { citizenError } from "@/lib/errors";
 import { calmMotion, wait } from "@/lib/motion";
 import { chooseProblem, chosenProblem, type Problem } from "@/lib/problems";
-import { useSite } from "@/lib/site-text";
+import { useSite, type SiteKey } from "@/lib/site-text";
 import type { OfficerMode } from "@/lib/voice-rays";
 import { createDraft } from "@/services/complaint.service";
 import type { VoicePhase } from "@/services/voice.service";
@@ -44,6 +44,8 @@ export default function OfficerDesk() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null); // number of the newest complaint, for the list below
+  const [waitLine, setWaitLine] = useState<string | null>(null); // what the officer says while the letter is written
+  const waitAudio = useRef<HTMLAudioElement | null>(null);
   const alive = useRef(true);
   const env = useRef<HTMLDivElement>(null);
   const letter = useRef<HTMLElement>(null);
@@ -56,8 +58,27 @@ export default function OfficerDesk() {
     return () => {
       alive.current = false;
       clearTimeout(timer);
+      waitAudio.current?.pause();
     };
   }, []);
+
+  /** Typed complaint: the AI needs a few seconds for the letter. The officer says "please wait" at once (the same
+   *  recorded clip as on the voice line), then "almost ready" if it is still being written. Returns "stop". */
+  function coverWait(): () => void {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const say = (clip: "please_wait" | "almost_ready", line: SiteKey, next?: () => void) => {
+      setWaitLine(s(line));
+      const later = (ms: number) => { if (next) timer = setTimeout(() => { if (!stopped) next(); }, ms); };
+      if (voice.muted) return later(4000);
+      const audio = new Audio(`/api/v1/voice/audio/${lang}/${clip}.wav`);
+      waitAudio.current = audio;
+      audio.onended = () => later(1500);
+      audio.play().catch(() => later(4000)); // no sound allowed: the words still change on screen
+    };
+    say("please_wait", "waitW", () => say("almost_ready", "waitA"));
+    return () => { stopped = true; clearTimeout(timer); }; // a sentence already playing ends by itself
+  }
 
   const showDraft = useCallback(async (draft: Draft, words: string, name = "", spoken = false) => {
     const calm = calmMotion();
@@ -130,13 +151,17 @@ export default function OfficerDesk() {
     voice.stop();
     setBusy(true);
     setError(null);
+    const stopWait = coverWait();
     try {
       const draft = await createDraft(typed, lang, "TEXT");
+      stopWait();
       if (alive.current) await showDraft(draft, typed);
     } catch (err) {
+      stopWait();
       setError(citizenError(err, t));
     } finally {
       setBusy(false);
+      setWaitLine(null); // kept until the letter is open: no flash of the greeting in between
     }
   }
 
@@ -145,7 +170,7 @@ export default function OfficerDesk() {
     : s(mode === "speak" ? "sSpeak" : mode === "listen" ? "sListen" : mode === "think" ? "sThink" : "sIdle");
   const created = paper?.kind === "receipt" ? paper.created : null;
   const says = created ? (created.status === "HUMAN_REVIEW" ? t.msgReview : created.status === "SUBMITTED" ? t.msgReceived : t.msgSent)
-    : paper ? s("o2") : voice.active && voice.line ? voice.line : s("hello");
+    : paper ? s("o2") : busy && waitLine ? waitLine : voice.active && voice.line ? voice.line : s("hello");
   const readback = paper?.kind === "draft" && paper.spoken ? voice.readback : null; // text too, for people who cannot hear well
   const heard = voice.partial || voice.words;
 

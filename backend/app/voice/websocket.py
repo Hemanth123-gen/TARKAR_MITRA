@@ -18,6 +18,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import time
 import uuid
 from urllib.parse import urlparse
@@ -32,14 +33,16 @@ from app.database.connection import get_sessionmaker
 from app.database.models import VoiceRecording
 from app.security import encryption, rate_limit
 from app.voice import audio_cache, readback, stt
-from app.voice.dialogue_manager import Dialogue
+from app.voice.dialogue_manager import AGAIN, AI_CHECK, NOT_A_NAME, Dialogue, has_since
 from app.voice.gateway import TurnDetector
 
 log = logging.getLogger(__name__)
 LANGS = ("mr", "hi", "en")
 MAX_FRAME_BYTES = 64 * 1024
-MAX_SESSION_SECONDS = 240
-MAX_TURNS = 8
+MAX_SESSION_SECONDS = 420  # 7 min: room for a few "please say it again" repeats
+MAX_TURNS = 20  # all turns, repeats included (abuse guard)
+ALMOST_READY_S = 4.0  # "please wait" lasts ~4 s; still writing after that -> "almost ready"
+AI_CHECK_WAIT_S = 2.0  # after the name: AI not done within 2 s -> say "please wait" instead of silence
 
 
 def origin_allowed(origin: str | None) -> bool:
@@ -49,6 +52,13 @@ def origin_allowed(origin: str | None) -> bool:
     host = urlparse(origin).hostname or ""
     allowed = {urlparse(get_settings().public_base_url).hostname or "", "localhost", "127.0.0.1"}
     return host in allowed
+
+
+def _same_place(ai_place: str, village: str) -> bool:
+    """The AI's place adds nothing new: it repeats the village, or is only a word like 'गाव' / 'village'."""
+    a, v = ai_place.lower(), village.lower()
+    words = set(re.findall(r"[\w\u0900-\u097F]+", a))
+    return a in v or v in a or not (words - NOT_A_NAME)
 
 
 class Session:
@@ -64,6 +74,9 @@ class Session:
         self.tasks: set[asyncio.Task] = set()
         self.turns: asyncio.Queue = asyncio.Queue()  # turns are answered in order; none is dropped
         self.early: tuple[np.ndarray, asyncio.Task] | None = None  # early speech-to-text for detector.early_audio
+        self.draft_task: asyncio.Task | None = None  # the AI draft, written WHILE the place/name questions run
+        self.first_draft: dict | None = None         # what the AI said the first time (missing / unclear)
+        self.said_wait = False                        # "please wait" already played
         self.consumer = asyncio.create_task(self._consume())
 
     async def _consume(self) -> None:
@@ -135,7 +148,17 @@ class Session:
                              "engine": result.get("engine"), "stt_ms": result.get("ms")})
             self.spawn(self.store(turn, text, result.get("engine")))
             key = self.dialogue.next_prompt(text)
-            await self.say(key)
+            if self.dialogue.ai_ready:
+                self.start_draft()  # the problem is clear: the AI writes the draft while we ask taluka/village/name
+            if key == AI_CHECK:
+                key = await self.ai_check()
+            if key.startswith(AGAIN):  # unclear answer: "sorry, please say it again", then the same question
+                await self.say("not_heard")
+                key = key[len(AGAIN):]
+            if not (key == "please_wait" and self.said_wait):
+                await self.say(key)
+            if key != "please_wait":
+                self.said_wait = False  # a follow-up question came after "please wait": say it again at the end
             await self.send({"type": "latency", "turn": self.turn_no, "end_reason": turn.reason,
                              "end_of_speech_to_first_audio_ms": first_audio_ms,
                              "end_of_speech_to_question_ms": round((time.perf_counter() - turn.last_speech_at) * 1000),
@@ -146,19 +169,91 @@ class Session:
         finally:
             self.busy = False
 
-    async def make_draft(self) -> None:
+    def start_draft(self, again: bool = False) -> None:
+        """Begin writing the draft from the complaint words (taluka/village/name answers are not needed by the AI).
+        again=True: the citizen added detail about the problem after the AI found it unclear: write it once more."""
+        if self.draft_task is None or again:
+            self.draft_task = asyncio.create_task(self._write_draft(self.dialogue.complaint))
+            self.tasks.add(self.draft_task)  # cancelled if the citizen hangs up
+            self.draft_task.add_done_callback(self.tasks.discard)
+
+    async def _write_draft(self, text: str) -> dict:
         from app.api.v1.grievances import draft_out  # same draft as a typed complaint
         from app.services import confirmation_service as confirmation
 
-        view = await confirmation.start_draft(self.dialogue.text, self.lang, "VOICE")
+        view = await confirmation.start_draft(text, self.lang, "VOICE")
         async with get_sessionmaker()() as db:
             out = await draft_out(db, view)
             async with UnitOfWork(db):
                 await db.execute(update(VoiceRecording).where(VoiceRecording.session_id == self.id)
                                  .values(draft_id=view.draft_id))
-        draft = out.model_dump(mode="json")
+        return out.model_dump(mode="json")
+
+    async def ai_check(self) -> str:
+        """The code questions are done: ask the AI draft what is still unclear or missing (dialogue.after_ai).
+        Usually it is already written (it ran during the taluka/village/name turns); if not, "please wait" plays."""
+        if self.dialogue.redo_ai and self.first_draft is not None:
+            self.dialogue.redo_ai = False
+            self.start_draft(again=True)  # the new detail goes into the final draft; questions use the first answer
+            return self.dialogue.after_ai(self.first_draft)
+        self.start_draft()
+        try:
+            try:
+                self.first_draft = await asyncio.wait_for(asyncio.shield(self.draft_task), AI_CHECK_WAIT_S)
+            except TimeoutError:
+                await self.say("please_wait")
+                self.said_wait = True
+                self.first_draft = await self.draft_task
+        except Exception:  # noqa: BLE001 - no AI answer: finish; make_draft writes it once more
+            log.exception("draft for the AI check failed")
+            return self.dialogue.after_ai(None)
+        return self.dialogue.after_ai(self.first_draft)
+
+    async def make_draft(self) -> None:
+        """Called after "please wait": use the draft started during the name question (or start it now).
+        If it is still being written ALMOST_READY_S later, say "almost ready" so the line never goes quiet."""
+        self.start_draft()
+        task = self.draft_task
+        try:
+            try:
+                draft = await asyncio.wait_for(asyncio.shield(task), ALMOST_READY_S)
+            except TimeoutError:
+                await self.say("almost_ready")
+                draft = await task
+        except Exception:  # noqa: BLE001 - the early draft failed: write it once more, now
+            log.exception("early draft failed; retrying")
+            draft = await self._write_draft(self.dialogue.complaint)
+        draft = await self._add_spoken_details(draft)
         await self.send({"type": "draft", "draft": draft, "citizen_name": self.dialogue.name,
                          "readback": await readback.build(draft, self.lang)})
+
+    async def _add_spoken_details(self, draft: dict) -> dict:
+        """Put the taluka / village / since-when answers into the draft (shown to the citizen) and into the
+        stored draft (the ticket gets them, and the full spoken text, when the citizen confirms)."""
+        from app.services import confirmation_service as confirmation
+
+        spoken = self.dialogue.spoken_details()
+        details: dict[str, str] = {}
+        if spoken["taluka"]:  # matched by code to the Nanded list: more reliable than the model's guess
+            details["taluka"] = spoken["taluka"]
+        village, ai_place = spoken["locality"], (draft.get("locality") or "").strip()
+        if village:  # the citizen named it: it comes first; the AI's extra detail ("near the school") is kept after it
+            extra = ai_place and not _same_place(ai_place, village)
+            details["locality"] = (f"{village}, {ai_place}" if extra else village)[:120]
+        if spoken["problem_since"] and not draft.get("problem_since"):
+            details["problem_since"] = spoken["problem_since"]
+        draft.update(details)
+        gone = set()
+        if draft.get("taluka") and draft.get("locality"):
+            gone.add("place")
+        if draft.get("problem_since") or has_since(self.dialogue.text):
+            gone.add("since_when")
+        draft["missing"] = [m for m in draft.get("missing", []) if m not in gone]
+        try:
+            await confirmation.add_spoken_details(draft["draft_id"], self.dialogue.text, details)
+        except Exception:  # noqa: BLE001 - the citizen still sees and can correct everything on the letter
+            log.exception("could not add the spoken details to the stored draft")
+        return draft
 
     async def store(self, turn, text: str, engine: str | None) -> None:
         """Encrypted audio + transcript; removed after 30 days by the voice_retention job."""

@@ -31,7 +31,8 @@ WEBHOOK_TYPES = ["grievance.routed", "grievance.human_review", "grievance.assign
 
 def handled_types() -> list[str]:
     """Webhook events are delivered only when n8n is configured; otherwise they wait (nothing is lost)."""
-    return ["notify.citizen", "notify.email"] + (WEBHOOK_TYPES if get_settings().n8n_webhook_url else [])
+    return ["notify.citizen", "notify.email", "notify.signup_code"] + (WEBHOOK_TYPES if get_settings().n8n_webhook_url
+                                                                      else [])
 
 
 class PermanentFailure(Exception):
@@ -56,6 +57,23 @@ async def _deliver_citizen_message(db: AsyncSession, event: OutboxEvent) -> None
     values = json.loads(encryption.decrypt(p["values_enc"]))
     body = notifications.render(p["template"], p.get("language", "en"), **values)
     await mock_inbox.send(address, f"Takrar Mitra {p['template']}", body, channel="SMS")
+
+
+async def _deliver_signup_code(db: AsyncSession, event: OutboxEvent) -> None:
+    """Sign-up code for a NEW number (no citizen record yet): the encrypted mobile travels in the event and is
+    scrubbed once sent. OPA checks the recipient as for every message."""
+    p = event.payload
+    if not p.get("mobile_enc"):
+        raise PermanentFailure("no mobile to send the code to")
+    address = mock_inbox.sms_address(encryption.mask_mobile(encryption.decrypt(p["mobile_enc"])))
+    decision = await policy.may_notify({}, address, False)
+    if decision.outcome is not True:
+        if "OPA-UNAVAILABLE" in decision.reasons:
+            raise RuntimeError("OPA unavailable; will retry")
+        raise PermanentFailure(f"blocked by policy: {', '.join(decision.reasons)}")
+    values = json.loads(encryption.decrypt(p["values_enc"]))
+    body = notifications.render("otp", p.get("language", "en"), **values)
+    await mock_inbox.send(address, "Takrar Mitra otp", body, channel="SMS")
 
 
 async def _deliver_email_code(db: AsyncSession, event: OutboxEvent) -> None:
@@ -92,6 +110,8 @@ async def process_one(db: AsyncSession) -> bool:
                 await _deliver_citizen_message(db, event)
             elif event.event_type == "notify.email":
                 await _deliver_email_code(db, event)
+            elif event.event_type == "notify.signup_code":
+                await _deliver_signup_code(db, event)
             else:
                 await n8n_client.deliver(db, event)
         except PermanentFailure as exc:
@@ -104,8 +124,9 @@ async def process_one(db: AsyncSession) -> bool:
                 event.next_attempt_at = utc_now() + timedelta(seconds=2 ** event.attempts)
         else:
             event.status, event.sent_at, event.last_error = "SENT", utc_now(), None
-        if event.status in ("SENT", "FAILED") and "values_enc" in event.payload:
-            event.payload = {k: v for k, v in event.payload.items() if k != "values_enc"}  # scrub secrets
+        if event.status in ("SENT", "FAILED") and ({"values_enc", "mobile_enc"} & set(event.payload)):
+            event.payload = {k: v for k, v in event.payload.items()
+                             if k not in ("values_enc", "mobile_enc")}  # scrub secrets
     return True
 
 

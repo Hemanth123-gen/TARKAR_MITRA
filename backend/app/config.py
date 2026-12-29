@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     refresh_token_days: int = 7
     citizen_token_minutes: int = 30
+    citizen_session_days: int = 30  # citizen stays logged in: absolute, from the code
     otp_minutes: int = 5
     otp_max_attempts: int = 5
     login_max_failures: int = 5

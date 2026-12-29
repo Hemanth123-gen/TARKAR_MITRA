@@ -59,6 +59,18 @@ async def start_draft(text: str, language: str, channel: str) -> DraftView:
                      state["preview"]["similar_cases"], state.get("intake_model"))
 
 
+async def add_spoken_details(draft_id: str, text: str, fields: dict) -> None:
+    """Voice: the AI wrote the draft from the problem while taluka / village / since-when were still being asked.
+    Add those answers to the waiting draft, so the ticket gets them (and the full spoken text) on confirm."""
+    wf = await get_workflow()
+    config = _config(draft_id)
+    snapshot = await wf.aget_state(config)
+    if not snapshot.values or "wait_confirm" not in (snapshot.next or ()):
+        return
+    draft = {**snapshot.values["draft"], **{k: v for k, v in fields.items() if v}}
+    await wf.aupdate_state(config, {"text": text, "draft": draft}, as_node="intake")
+
+
 @dataclass
 class PartCreated:
     grievance_id: str

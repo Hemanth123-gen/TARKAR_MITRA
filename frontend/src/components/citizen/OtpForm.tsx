@@ -1,15 +1,20 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import DetailsForm from "@/components/citizen/DetailsForm";
 import Icon from "@/components/site/Icon";
+import { citizenState, ensureCitizen } from "@/lib/citizen-store";
 import { citizenError } from "@/lib/errors";
 import { useSite } from "@/lib/site-text";
 import { citizenOtpRequest, citizenOtpVerify } from "@/services/auth.service";
 import { normalizeMobile } from "@/utils/format";
 
-/** Citizen login: mobile number, then the code from the SMS. `first`: also offer the way in for a first complaint. */
+/** Citizen login / sign-up: mobile number, then the code from the SMS (once: the phone then stays logged in
+ *  30 days). A new number creates its account (name, age 18+, gender, language); a number that filed complaints
+ *  before completes its details once. `first`: also offer the way in for a first complaint without an account. */
 export default function OtpForm({ onDone, first = false, solo = false }: { onDone?: () => void; first?: boolean; solo?: boolean }) {
-  const { s, t } = useSite();
+  const { s, t, lang } = useSite();
+  const [step, setStep] = useState<{ kind: "signup"; token: string; mobile: string } | { kind: "complete" } | null>(null);
   const [mobile, setMobile] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -37,10 +42,16 @@ export default function OtpForm({ onDone, first = false, solo = false }: { onDon
     setError(null);
     try {
       if (sent) {
-        await citizenOtpVerify(m, code);
-        onDone?.();
+        const out = await citizenOtpVerify(m, code);
+        if (out.needs_signup && out.signup_token) {
+          setStep({ kind: "signup", token: out.signup_token, mobile: m });
+        } else {
+          await ensureCitizen(true);
+          if (out.needs_details) setStep({ kind: "complete" });
+          else onDone?.();
+        }
       } else {
-        await citizenOtpRequest(m);
+        await citizenOtpRequest(m, lang);
         setSent(true);
       }
     } catch (err) {
@@ -49,6 +60,18 @@ export default function OtpForm({ onDone, first = false, solo = false }: { onDon
     } finally {
       setBusy(false);
     }
+  }
+
+  if (step) {
+    const me = citizenState();
+    return (
+      <div className={`lf${solo ? " solo" : ""}`}>
+        {step.kind === "signup"
+          ? <DetailsForm flat mode="signup" mobile={step.mobile} signupToken={step.token} onDone={onDone} />
+          : <DetailsForm flat mode="complete" onDone={onDone}
+                         initial={me.status === "ready" ? { name: me.me.name, language: me.me.language as "mr" | "hi" | "en" } : undefined} />}
+      </div>
+    );
   }
 
   return (

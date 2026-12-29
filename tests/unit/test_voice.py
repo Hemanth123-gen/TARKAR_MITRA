@@ -119,13 +119,21 @@ def test_silence_alone_never_makes_a_turn_and_button_ends_one():
     assert turn is not None and turn.reason == "button"
 
 
+AI = dialogue_manager.AI_CHECK
+OK_DRAFT = {"missing": [], "needs_category_choice": False, "problem_since": "5 days"}
+
+
 @pytest.mark.parametrize("lang,turns,expected", [
-    ("mr", ["रस्त्यावर मोठा खड्डा पडला आहे सगळे पडत आहेत"], "ask_place"),
-    ("mr", ["लोहा तालुक्यात रस्त्यावर मोठा खड्डा पडला आहे"], "ask_since"),
-    ("mr", ["लोहा तालुक्यात रस्त्यावर मोठा खड्डा पडला आहे पाच दिवसांपासून"], "ask_name"),
-    ("hi", ["पानी नहीं आ रहा", "देगलूर तालुका में तीन दिन से पानी नहीं आ रहा है"], "ask_name"),
+    ("mr", ["रस्त्यावर मोठा खड्डा पडला आहे सगळे पडत आहेत"], "ask_taluka"),
+    ("mr", ["आमच्या गावात रस्त्यावर मोठा खड्डा पडला आहे"], "ask_taluka"),          # "our village" is not a place
+    ("mr", ["कापशी गावात रस्त्यावर मोठा खड्डा पडला आहे"], "ask_taluka"),          # village named, taluka not
+    ("hi", ["लोहा तालुका में हमारे गाँव में पानी नहीं आ रहा है"], "ask_village"),  # taluka named, village not
+    ("mr", ["लोहा तालुक्यात रस्त्यावर मोठा खड्डा पडला आहे"], "ask_village"),        # taluka heard: which village?
+    ("mr", ["लोहा तालुक्यातील कापशी गावात रस्त्यावर मोठा खड्डा पडला आहे"], "ask_name"),
+    ("hi", ["पानी नहीं आ रहा", "देगलूर तालुका के हिप्परगा गाँव में पानी नहीं आ रहा है"], "ask_name"),
     ("en", ["pothole"], "ask_problem"),
-    ("en", ["A big pothole near the Hadgaon bus stand for two weeks"], "ask_name"),
+    ("en", ["A big pothole near the bus stand in Hadgaon"], "ask_village"),
+    ("en", ["A big pothole near the bus stand in Hadgaon", "Tamsa village"], "ask_name"),
 ])
 def test_dialogue_asks_only_for_what_is_missing(lang, turns, expected):
     d = dialogue_manager.Dialogue(lang)
@@ -135,12 +143,123 @@ def test_dialogue_asks_only_for_what_is_missing(lang, turns, expected):
     assert key == expected
 
 
-def test_dialogue_never_repeats_a_question_and_stops_after_max_turns():
+def test_ai_starts_as_soon_as_the_problem_is_clear_not_before():
     d = dialogue_manager.Dialogue("en")
-    keys = [d.next_prompt("it is broken") for _ in range(dialogue_manager.MAX_TURNS)]
-    assert len(set(k for k in keys if k.startswith("ask_"))) == len([k for k in keys if k.startswith("ask_")])
-    assert keys[-1] == "ask_name" and not d.finished
-    assert d.next_prompt("Sunil Patil") == "please_wait" and d.finished
+    assert d.next_prompt("pothole") == "ask_problem" and not d.ai_ready
+    assert d.next_prompt("a big pothole on the main road, two bikes fell") == "ask_taluka"
+    assert d.ai_ready                              # the AI works while taluka / village / name are asked
+    assert d.next_prompt("Loha taluka") == "ask_village"
+    assert d.next_prompt("Kapshi village") == "ask_name"
+    assert d.complaint == "pothole a big pothole on the main road, two bikes fell"  # the AI reads only the problem
+    assert "Loha taluka" in d.text and "Kapshi village" in d.text                   # the ticket gets everything
+
+
+def test_after_the_name_the_ai_answer_decides_the_last_questions():
+    d = dialogue_manager.Dialogue("en")
+    d.next_prompt("A big pothole near the bus stand in Hadgaon, Tamsa village")
+    assert d.next_prompt("Asha") == AI and d.name == "Asha"
+    assert d.after_ai(OK_DRAFT) == "please_wait" and d.finished
+
+
+def test_unclear_problem_is_asked_once_and_the_ai_runs_again():
+    d = dialogue_manager.Dialogue("en")
+    d.next_prompt("Something is wrong near our house in Loha, Kapshi village")
+    d.next_prompt("Asha")
+    assert d.after_ai({"needs_category_choice": True, "missing": []}) == "ask_problem"
+    assert d.next_prompt("the drain is blocked and dirty water is on the road") == AI and d.redo_ai
+    assert "drain is blocked" in d.complaint
+    # still unclear after the second try: not asked again (the citizen picks the category on screen);
+    # no time was said, so "since when" comes next, then the end
+    assert d.after_ai({"needs_category_choice": True, "missing": []}) == "ask_since"
+    assert d.next_prompt("two days") == AI
+    assert d.after_ai({"needs_category_choice": True, "missing": []}) == "please_wait"
+
+
+def test_since_when_is_asked_only_if_the_ai_says_it_is_missing():
+    d = dialogue_manager.Dialogue("en")
+    d.next_prompt("No water from the tap in Loha, Kapshi village")
+    d.next_prompt("Asha")
+    assert d.after_ai({"missing": [], "problem_since": None}) == "ask_since"   # truly missing, even if the AI forgot
+    assert d.next_prompt("for five days") == AI
+    assert d.after_ai({"missing": ["since_when"], "problem_since": None}) == "please_wait"
+    assert d.spoken_details() == {"taluka": "Loha", "locality": "Kapshi Village", "problem_since": "for five days"}
+
+
+def test_since_when_is_not_asked_when_already_said():
+    d = dialogue_manager.Dialogue("mr")
+    d.next_prompt("लोहा तालुक्यातील कापशी गावात पाच दिवसांपासून नळाला पाणी येत नाही")
+    d.next_prompt("सुनील")
+    assert d.after_ai({"missing": ["since_when"], "problem_since": None}) == "please_wait"
+
+
+def test_spoken_details_taluka_by_code_village_as_said():
+    d = dialogue_manager.Dialogue("mr")
+    d.next_prompt("रस्त्यावर मोठा खड्डा पडला आहे सगळे पडत आहेत")
+    assert d.next_prompt("किनवट तालुका") == "ask_village"   # first the taluka, then the village
+    assert d.next_prompt("बोधडी गाव") == "ask_name"
+    assert d.spoken_details() == {"taluka": "Kinwat", "locality": "बोधडी गाव", "problem_since": None}
+
+
+def test_village_answer_without_the_word_village_is_used_as_said():
+    d = dialogue_manager.Dialogue("en")
+    d.next_prompt("In our village the drain is blocked and dirty water is on the road")
+    assert d.next_prompt("Loha") == "ask_village"
+    assert d.next_prompt("Kapshi") == "ask_name"
+    assert d.spoken_details()["locality"] == "Kapshi" and d.spoken_details()["taluka"] == "Loha"
+
+
+@pytest.mark.parametrize("said,name", [
+    ("In our village the tap is dry", None), ("आमच्या गावात पाणी नाही", None), ("हमारे गाँव में पानी नहीं", None),
+    ("the whole village is suffering", None), ("Kapshi village", "kapshi village"),
+    ("कापशी गावात पाणी नाही", "कापशी गावात"),
+    ("हिप्परगा गाँव में", "हिप्परगा गाँव"), ("ward 4 of Loha", "ward 4"), ("प्रभाग 12 मध्ये", "प्रभाग 12"),
+    ("Shivaji nagar in Nanded", "shivaji nagar"),
+])
+def test_only_a_named_village_counts(said, name):
+    assert dialogue_manager.village_phrase(said) == name
+
+
+def test_fixed_order_and_unclear_answers_are_asked_again_at_most_twice():
+    d = dialogue_manager.Dialogue("en")
+    said = [("water", "ask_problem"),                # too short: tell me more
+            ("no", "again:ask_problem"),             # still unclear: say it again (1)
+            ("tap", "again:ask_problem"),            # (2)
+            ("dry", "ask_taluka"),                   # 4 words now; anyway at most twice -> the order goes on
+            ("umm", "again:ask_taluka"), ("hmm", "again:ask_taluka"),
+            ("ok", "ask_village"),                   # given up on the taluka after two repeats
+            ("Kapshi", "ask_name"),
+            ("Ravi", AI)]
+    for words, expected in said:
+        assert d.next_prompt(words) == expected, words
+    assert not d.finished
+
+
+def test_unclear_taluka_is_asked_again_then_the_order_goes_on():
+    d = dialogue_manager.Dialogue("mr")
+    assert d.next_prompt("आमच्या गावात पाच दिवसांपासून नळाला पाणी येत नाही") == "ask_taluka"
+    assert d.next_prompt("माहीत नाही") == "again:ask_taluka"        # not a Nanded taluka: say it again
+    assert d.next_prompt("लोहा") == "ask_village"                    # clear -> next question in the order
+    assert d.next_prompt("आमचे गाव") == "again:ask_village"         # "our village" is not a name
+    assert d.next_prompt("कापशी") == "ask_name"
+    assert d.next_prompt("") == "again:ask_name"                     # nothing heard: say it again
+    assert d.next_prompt("माझे नाव सुनील पाटील आहे") == AI
+    assert d.spoken_details()["taluka"] == "Loha" and d.spoken_details()["locality"] == "कापशी"
+
+
+def test_since_answer_must_say_a_time():
+    d = dialogue_manager.Dialogue("en")
+    d.next_prompt("No water from the tap in Loha, Kapshi village")
+    d.next_prompt("Meena")
+    assert d.after_ai({"missing": [], "problem_since": None}) == "ask_since"
+    assert d.next_prompt("I am not sure") == "again:ask_since"
+    assert d.next_prompt("since 3 weeks") == AI
+    assert d.since == "since 3 weeks"
+
+
+def test_nothing_clear_after_two_repeats_goes_on_and_never_traps_the_citizen():
+    d = dialogue_manager.Dialogue("en")
+    d.next_prompt("No water from the public tap in our area since a week")
+    assert [d.next_prompt("hmm") for _ in range(3)] == ["again:ask_taluka", "again:ask_taluka", "ask_village"]
 
 
 @pytest.mark.parametrize("lang,said,name", [
@@ -148,17 +267,16 @@ def test_dialogue_never_repeats_a_question_and_stops_after_max_turns():
     ("hi", "मेरा नाम सुनील पाटिल है", "सुनील पाटिल"),
     ("en", "My name is Sunil Patil.", "Sunil Patil"),
     ("en", "Asha", "Asha"),
-    ("en", "my name is", None),
 ])
 def test_name_is_asked_once_and_kept_out_of_the_complaint_text(lang, said, name):
     d = dialogue_manager.Dialogue(lang)
-    complaint = {"mr": "लोहा तालुक्यात रस्त्यावर मोठा खड्डा पडला आहे पाच दिवसांपासून",
-                 "hi": "देगलूर तालुका में तीन दिन से पानी नहीं आ रहा है",
-                 "en": "A big pothole near the Hadgaon bus stand for two weeks"}[lang]
+    complaint = {"mr": "लोहा तालुक्यातील कापशी गावात रस्त्यावर मोठा खड्डा पडला आहे पाच दिवसांपासून",
+                 "hi": "देगलूर तालुका के हिप्परगा गाँव में तीन दिन से पानी नहीं आ रहा है",
+                 "en": "A big pothole near the bus stand in Hadgaon, Tamsa village, for two weeks"}[lang]
     assert d.next_prompt(complaint) == "ask_name"
-    assert d.next_prompt(said) == "please_wait" and d.finished
+    assert d.next_prompt(said) == AI
     assert d.name == name
-    assert d.text == complaint              # the name never reaches the AI's complaint text
+    assert d.text == complaint and d.complaint == complaint   # the name never reaches the complaint text
 
 
 def test_a_bare_greeting_gets_a_greeting_back_once():
@@ -168,18 +286,19 @@ def test_a_bare_greeting_gets_a_greeting_back_once():
     assert d.next_prompt("नमस्कार") == "ask_problem"   # a second bare greeting is treated as the complaint
     e = dialogue_manager.Dialogue("en")
     assert e.next_prompt("Hello madam") == "greet_back"
-    assert e.next_prompt("Hello, the streetlight in Kinwat is off for a week") == "ask_name"
+    assert e.next_prompt("Hello, the streetlight in Kinwat Bodhadi village is off for a week") == "ask_name"
 
 
 def test_greeting_inside_a_complaint_is_not_a_bare_greeting():
     d = dialogue_manager.Dialogue("hi")
-    assert d.next_prompt("नमस्ते, देगलूर तालुका में तीन दिन से पानी नहीं आ रहा है") == "ask_name"
+    assert d.next_prompt("नमस्ते, देगलूर तालुका के हिप्परगा गाँव में तीन दिन से पानी नहीं आ रहा है") == "ask_name"
 
 
 def test_name_not_heard_twice_still_builds_the_draft():
     d = dialogue_manager.Dialogue("en")
-    d.next_prompt("A big pothole near the Hadgaon bus stand for two weeks")
-    assert [d.next_prompt("") for _ in range(3)] == ["not_heard", "not_heard", "please_wait"]
+    d.next_prompt("A big pothole near the bus stand in Hadgaon, Tamsa village, for two weeks")
+    assert [d.next_prompt("") for _ in range(3)] == ["again:ask_name", "again:ask_name", AI]
+    assert d.after_ai(OK_DRAFT) == "please_wait"
     assert d.finished and d.name is None    # the citizen types the name on screen
 
 

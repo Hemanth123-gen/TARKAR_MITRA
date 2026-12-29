@@ -6,6 +6,7 @@ from app.database.models.core import (
     AuditCheckpoint,
     AuditLog,
     Citizen,
+    CitizenSession,
     DepartmentInbox,
     FeatureFlag,
     Grievance,
@@ -26,7 +27,7 @@ from app.database.models.reference import Category, DatasetLoad, Department, Gri
 
 __all__ = [
     "Alert", "AppSetting", "DepartmentInbox", "FeatureFlag", "AuditCheckpoint", "AuditLog", "Base", "Category",
-    "Citizen", "DatasetLoad",
+    "Citizen", "CitizenSession", "DatasetLoad",
     "Department", "Grievance", "GrievanceHistory", "GrievanceStatusHistory", "IdempotencyKey", "IncidentGroup",
     "IncidentGroupMember", "Job",
     "OtpChallenge", "OutboxEvent", "RateLimitCounter", "RefreshToken", "StaffUser", "TrackingLink",

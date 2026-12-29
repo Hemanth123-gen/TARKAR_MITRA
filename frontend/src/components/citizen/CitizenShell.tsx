@@ -11,7 +11,8 @@ const FULL_WIDTH = ["/", "/chat", "/my-complaints"]; // these pages draw their o
 export default function CitizenShell({ children }: { children: ReactNode }) {
   const { t, lang } = useI18n();
   const online = useOnline();
-  const full = FULL_WIDTH.includes(usePathname());
+  const path = usePathname();
+  const full = FULL_WIDTH.includes(path) || path.startsWith("/citizen"); // the dashboard draws its own layout
   return (
     <div lang={lang} className="tm theme-citizen flex min-h-dvh flex-col">
       <a href="#main" className="sr-only-focusable absolute left-2 top-2 z-50 rounded bg-white px-3 py-2 font-semibold">{t.skipToContent}</a>

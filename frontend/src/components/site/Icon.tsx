@@ -22,6 +22,9 @@ const SHAPES = {
   light: <path d="M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-1 1-1 2-1 4H9c0-2 0-3-1-4z" />,
   bin: <path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14" />,
   dl: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
+  home: <path d="M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6" />,
+  list: <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />,
+  help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01" /></>,
 } satisfies Record<string, ReactNode>;
 export type IconName = keyof typeof SHAPES;
 
