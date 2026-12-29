@@ -154,6 +154,12 @@ def wait_processed(gid: str, timeout: float = 90) -> str:
     while time.time() < end:
         status = psql(f"SELECT status FROM grievances WHERE grievance_id = '{gid}'")
         if status and status != "SUBMITTED":
+            # ROUTED is a step of a second: the Action agent then assigns the duty officer. Give it that moment
+            # (a slow CI runner once read ROUTED) and return whatever the final status is.
+            settle = time.time() + 10
+            while status == "ROUTED" and time.time() < settle:
+                time.sleep(0.5)
+                status = psql(f"SELECT status FROM grievances WHERE grievance_id = '{gid}'")
             return status
         time.sleep(0.5)
     raise AssertionError(f"{gid} still SUBMITTED after {timeout}s")
