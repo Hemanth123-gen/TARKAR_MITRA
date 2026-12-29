@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { MAP_CREDIT, MAP_URL, type MapData } from "@/components/maps/geo";
-import Icon from "@/components/site/Icon";
 import { useI18n } from "@/hooks/useI18n";
 import { homeText, placeName } from "@/lib/home-text";
 import type { Lang } from "@/lib/i18n";
@@ -43,7 +42,7 @@ export default function StoryScreen() {
   const time = useRef(0);
   const langRef = useRef(lang);
   const [ready, setReady] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [, setFailed] = useState(false);
   const [seen, setSeen] = useState(false);
   const [paused, setPaused] = useState(false);
   const [caption, setCaption] = useState(0);
@@ -124,11 +123,6 @@ export default function StoryScreen() {
         <canvas ref={canvas} role="img" aria-label={s("mh")} />
         <div className="cc"><small>{w(small)}</small><b>{w(big)}</b></div>
         {caption === CAPTIONS.length - 1 && <p className="cr2">{MAP_CREDIT}</p>}
-        {!failed && (
-          <button className="pz" type="button" aria-label={s(paused ? "play" : "pause")} onClick={() => setPaused(!paused)}>
-            <Icon name={paused ? "play" : "pause"} />
-          </button>
-        )}
       </div>
     </section>
   );

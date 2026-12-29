@@ -34,8 +34,14 @@ export interface VoiceCallbacks {
   onError(kind: "denied" | "unavailable" | "server", message?: string): void;
 }
 
-const BARGE_IN_RMS = 0.04; // loudness that counts as "citizen started talking" while we play audio
-const BARGE_IN_FRAMES = 4; // 4 x 20 ms = 80 ms of speech -> stop playback (well under 0.2 s)
+// Talking over the officer (barge-in). The microphone also hears the officer's own voice from the speaker and the
+// room noise; measured 29 Dec a fixed 0.04 level for 80 ms cut the officer off mid-sentence again and again.
+// Now: the first 0.7 s of each reply measures how loud the echo is here; the citizen must then be clearly louder
+// (3x the echo, at least 0.12) for about 0.3 s.
+const ECHO_LEARN_MS = 700; // clips start with 0.2-0.35 s of silence; learn the echo of real speech, not of that silence
+const BARGE_IN_MIN_RMS = 0.12;
+const BARGE_IN_ECHO_FACTOR = 3;
+const BARGE_IN_FRAMES = 15; // 15 x 20 ms = 0.3 s of real speech
 const CONNECT_TIMEOUT_MS = 8000;
 
 export function voiceSupported(): boolean {
@@ -68,6 +74,8 @@ export class VoiceSession {
   private queue: { url: string | null; b64: string | null; text: string }[] = [];
   private muted = false;
   private loudFrames = 0;
+  private playStartedAt = 0;
+  private echoLevels: number[] = [];
   private phase: VoicePhase = "idle";
   private finished = false;
   private gotDraft = false;
@@ -170,11 +178,19 @@ export class VoiceSession {
     this.node.port.onmessage = (ev: MessageEvent<{ pcm: ArrayBuffer; rms: number }>) => {
       const { pcm, rms } = ev.data;
       if (this.isPlaying()) {
-        // local barge-in: the citizen talks over our audio -> stop playback at once and tell the server
-        this.loudFrames = rms > BARGE_IN_RMS ? this.loudFrames + 1 : 0;
-        if (this.loudFrames >= BARGE_IN_FRAMES) {
+        // local barge-in: the citizen clearly talks over our audio -> stop playback and tell the server
+        if (performance.now() - this.playStartedAt < ECHO_LEARN_MS) {
+          this.echoLevels.push(rms);
           this.loudFrames = 0;
-          this.bargeIn();
+        } else {
+          const sorted = [...this.echoLevels].sort((a, b) => a - b);
+          const echo = sorted.length ? sorted[Math.floor(sorted.length * 0.9)] : 0;
+          const limit = Math.max(BARGE_IN_MIN_RMS, echo * BARGE_IN_ECHO_FACTOR);
+          this.loudFrames = rms > limit ? this.loudFrames + 1 : Math.max(0, this.loudFrames - 2);
+          if (this.loudFrames >= BARGE_IN_FRAMES) {
+            this.loudFrames = 0;
+            this.bargeIn();
+          }
         }
       }
       if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(pcm);
@@ -188,10 +204,9 @@ export class VoiceSession {
       case "ready":
         break;
       case "vad":
-        if (msg.speaking) {
-          if (this.isPlaying()) this.bargeIn();
-          this.setPhase("listening");
-        }
+        // the server hears speech; while our audio plays that may be the echo, so only the local check above
+        // can interrupt the officer
+        if (msg.speaking && !this.isPlaying()) this.setPhase("listening");
         break;
       case "transcript":
         this.cb.onTranscript(String(msg.text ?? "").slice(0, 2000), !!msg.final);
@@ -263,14 +278,22 @@ export class VoiceSession {
     audio.muted = this.muted;
     this.audio = audio;
     audio.onplaying = () => {
-      if (this.audio === audio) this.cb.onPlay?.(text, Number.isFinite(audio.duration) ? audio.duration : text.length * 0.08);
+      if (this.audio !== audio) return;
+      this.playStartedAt = performance.now();
+      this.echoLevels = [];
+      this.loudFrames = 0;
+      this.send({ type: "playing", on: true }); // sound heard now is our own voice unless the citizen barges in
+      this.cb.onPlay?.(text, Number.isFinite(audio.duration) ? audio.duration : text.length * 0.08);
     };
     audio.onended = () => {
       if (this.audio !== audio) return;
       this.releaseAudio();
       const next = this.queue.shift();
       if (next) this.play(next.url, next.b64, next.text);
-      else if (!this.finished) this.setPhase(this.waiting ? "thinking" : "listening");
+      else {
+        this.send({ type: "playing", on: false });
+        if (!this.finished) this.setPhase(this.waiting ? "thinking" : "listening");
+      }
     };
     audio.onerror = () => audio.onended?.call(audio, new Event("ended")); // a missing clip must not block the next reply
     this.setPhase("speaking");
@@ -292,8 +315,10 @@ export class VoiceSession {
 
   /** Stop everything we are saying now and drop queued replies (barge-in, hang-up). */
   private stopPlayback() {
+    const was = !!this.audio;
     this.queue = [];
     this.releaseAudio();
+    if (was) this.send({ type: "playing", on: false });
   }
 
   private releaseAudio() {
@@ -314,8 +339,9 @@ export class VoiceSession {
 
   /** Citizen interrupted: stop local audio immediately, then tell the server. */
   bargeIn() {
-    this.stopPlayback();
-    this.send({ type: "barge_in" });
+    this.queue = [];
+    this.releaseAudio();
+    this.send({ type: "barge_in" }); // the server keeps this speech as the citizen's turn
     this.setPhase("listening");
   }
 

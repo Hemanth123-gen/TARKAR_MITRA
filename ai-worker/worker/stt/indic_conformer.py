@@ -96,5 +96,7 @@ class IndicConformer:
         ids = logits.argmax(axis=-1)
         collapsed = [int(i) for k, i in enumerate(ids) if (k == 0 or i != ids[k - 1]) and i != BLANK_ID]
         text = "".join(self.vocab[lang][i] for i in collapsed).replace("\u2581", " ").strip()
+        if len(text.replace(" ", "")) < 2:  # a single stray letter from noise ("ह", "म"): nothing was said
+            text = ""
         return {"text": text, "lang": lang, "engine": f"indic-conformer-ctc ({self.encoder_name})",
                 "ms": round((time.perf_counter() - t0) * 1000)}

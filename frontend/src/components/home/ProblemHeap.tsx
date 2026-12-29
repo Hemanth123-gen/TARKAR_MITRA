@@ -41,7 +41,7 @@ export default function ProblemHeap() {
   }, []);
   useEffect(() => heap.current?.show(moment), [moment]);
 
-  const texts = [["q1", "q1p"], ["q2", "q2p"], ["q3", "q3p"], ["q4", "q4p"]] as const;
+  const texts = [["q1", null], ["q2", "q2p"], ["q3", "q3p"], ["q4", "q4p"]] as const; // q1: the number speaks for itself
   return (
     <section className="heap" id="problem" ref={section}>
       <div className="hs" ref={stage} style={{ backgroundColor: SCENES[moment].background }}
@@ -62,7 +62,7 @@ export default function ProblemHeap() {
             <div className="stk">
               {texts.map(([title, text], i) => {
                 const Title = i ? "h2" : "h1";
-                return <article key={title} className={momentClass(i, moment)}><Title>{s(title)}</Title><p>{s(text)}</p></article>;
+                return <article key={title} className={momentClass(i, moment)}><Title>{s(title)}</Title>{text && <p>{s(text)}</p>}</article>;
               })}
             </div>
             <div className="dots" aria-hidden="true">{texts.map(([k], i) => <i key={k} className={i <= moment ? "on" : ""} />)}</div>

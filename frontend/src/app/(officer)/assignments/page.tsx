@@ -5,6 +5,7 @@ import RoleGate from "@/components/shared/RoleGate";
 import { useLoad } from "@/hooks/useLoad";
 import { useMe } from "@/hooks/useMe";
 import { useNow } from "@/hooks/useNow";
+import { useStaffText } from "@/lib/staff-text";
 import { listAllGrievances } from "@/services/complaint.service";
 
 const WAITING = new Set(["ROUTED", "HUMAN_REVIEW", "REOPENED"]);
@@ -12,6 +13,7 @@ const WAITING = new Set(["ROUTED", "HUMAN_REVIEW", "REOPENED"]);
 function AssignmentsPageInner() {
   const me = useMe();
   const now = useNow();
+  const { x } = useStaffText();
   const load = useLoad(() => listAllGrievances(500));
   return (
     <RoleGate roles={["OFFICER", "SENSITIVE_OFFICER", "SUPERVISOR"]}>
@@ -19,10 +21,10 @@ function AssignmentsPageInner() {
         <div className="space-y-5">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-bold">Assignments · सोपवणी</h1>
-              <p className="text-sm text-muted">Open a ticket to assign it (&ldquo;Assign to me&rdquo; or by staff ID). Every assignment is checked by policy.</p>
+              <h1 className="text-2xl font-bold">{x("Assignments")}</h1>
+              <p className="text-sm text-muted">{x("Open a ticket to assign it (“Assign to me” or by staff ID). Every assignment is checked by policy.")}</p>
             </div>
-            <button type="button" className="btn-secondary btn-sm" onClick={load.reload} disabled={load.loading}>Refresh</button>
+            <button type="button" className="btn-secondary btn-sm" onClick={load.reload} disabled={load.loading}>{x("Refresh")}</button>
           </div>
           <LoadState {...load}>
             {(rows) => {
@@ -32,16 +34,16 @@ function AssignmentsPageInner() {
               return (
                 <>
                   <section className="space-y-2">
-                    <h2 className="text-lg font-bold">Assigned to me ({mine.length})</h2>
-                    <QueueTable rows={mine} caption="Assigned to me" now={now} />
+                    <h2 className="text-lg font-bold">{x("Assigned to me ({n})", { n: mine.length })}</h2>
+                    <QueueTable rows={mine} caption={x("Assigned to me")} now={now} />
                   </section>
                   <section className="space-y-2">
-                    <h2 className="text-lg font-bold">Waiting for assignment ({waiting.length})</h2>
-                    <QueueTable rows={waiting} caption="Waiting for assignment" now={now} />
+                    <h2 className="text-lg font-bold">{x("Waiting for assignment ({n})", { n: waiting.length })}</h2>
+                    <QueueTable rows={waiting} caption={x("Waiting for assignment")} now={now} />
                   </section>
                   <section className="space-y-2">
-                    <h2 className="text-lg font-bold">Assigned to other officers ({assigned.length})</h2>
-                    <QueueTable rows={assigned} caption="Assigned to others" now={now} />
+                    <h2 className="text-lg font-bold">{x("Assigned to other officers ({n})", { n: assigned.length })}</h2>
+                    <QueueTable rows={assigned} caption={x("Assigned to others")} now={now} />
                   </section>
                 </>
               );

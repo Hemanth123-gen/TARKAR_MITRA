@@ -1,3 +1,6 @@
+"use client";
+import { useStaffText } from "@/lib/staff-text";
+
 const COLORS: Record<string, string> = {
   CRITICAL: "bg-red-700 text-white border-red-800",
   HIGH: "bg-red-50 text-red-900 border-red-300",
@@ -6,9 +9,10 @@ const COLORS: Record<string, string> = {
 };
 
 export default function PriorityBadge({ priority }: { priority: string }) {
+  const { x } = useStaffText();
   return (
     <span className={`inline-block rounded-md border px-2 py-0.5 text-xs font-bold ${COLORS[priority] ?? COLORS.LOW}`}>
-      {priority}
+      {x(priority)}
     </span>
   );
 }
