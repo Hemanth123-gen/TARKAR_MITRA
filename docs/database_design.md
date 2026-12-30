@@ -42,7 +42,7 @@ Column names match the organisers' CSVs in `database/seeds/` (checked against `C
 | `grievances` | New complaints (`GRV-00801` onward), status, priority, SLA due time, escalation level, version (optimistic lock), agent advice | `citizen_id` → citizens, `category_id` → categories, `department_id` → departments, `assigned_to` → staff_users, `parent_grievance_id` → grievances |
 | `grievance_status_history` | Every status change (append-only) | `grievance_id` → grievances |
 | `tracking_links` | SHA-256 hash of the citizen's secret link, expiry, revoked time | `grievance_id` → grievances |
-| `otp_challenges` | Hashed one-time codes (LOGIN, EMAIL_VERIFY), attempts, expiry | by `mobile_lookup` |
+| `otp_challenges` | Hashed one-time codes, attempts, expiry. **Not used now** (citizens log in with username, mobile and password); kept from migration 0002 | by `mobile_lookup` |
 | `refresh_tokens` | Hashed staff refresh tokens; `family_id` for reuse detection | `staff_id` → staff_users |
 | `audit_log` | Hash-chained audit trail (append-only) | `record_type` + `record_id` |
 | `audit_checkpoints` | Ed25519 signatures over the chain head (append-only) | `last_audit_id` |
