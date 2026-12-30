@@ -15,6 +15,8 @@ def test_confidence_is_average_of_available_parts():
     assert mem.combined_confidence(0.9, 0.8, 1.0) == 0.9
     assert mem.combined_confidence(0.9, 0.8, None) == 0.85  # keyword part missing is skipped, not counted as 0
     assert mem.combined_confidence(None, None, None) == 0.0
+    assert mem.combined_confidence(None, None, 1.0) == 0.0  # D2: AI down, keywords alone never auto-route
+    assert mem.combined_confidence(None, 1.0, 1.0) == 1.0  # meaning search still counts without the LLM
 
 
 def test_marathi_not_penalised_when_keywords_have_no_signal():
