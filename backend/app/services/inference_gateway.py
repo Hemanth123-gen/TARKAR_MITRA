@@ -80,8 +80,9 @@ async def generate_json(system: str, user: str, schema: dict) -> LlmAnswer:
         errors.append(f"gpu-worker: {type(exc).__name__}")
     for name, url, model in _http_targets(s.llm_primary_model):
         started = time.perf_counter()
+        limit = s.llm_backup_timeout_seconds if name == "backup" else s.llm_timeout_seconds
         try:
-            async with httpx.AsyncClient(base_url=url, timeout=s.llm_timeout_seconds) as client:
+            async with httpx.AsyncClient(base_url=url, timeout=limit) as client:
                 r = await client.post("/api/chat", json=_chat_body(model, system, user, schema))
             r.raise_for_status()
             return LlmAnswer(_parse_chat(r.json()), model, name, int((time.perf_counter() - started) * 1000))
