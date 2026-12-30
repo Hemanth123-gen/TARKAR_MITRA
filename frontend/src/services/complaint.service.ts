@@ -7,8 +7,8 @@ import type {
 
 // ---------- citizen ----------
 export function createDraft(text: string, language: Lang, channel: "TEXT" | "VOICE" = "TEXT"): Promise<Draft> {
-  // The AI drafting step can take a while on the CPU backup; allow up to 90 s.
-  return api<Draft>("/grievances/draft", { method: "POST", body: { text, language, channel }, auth: "citizen", timeoutMs: 90000 });
+  // The AI drafting step can take a while on the CPU backup (its own limit is 90 s on the server); allow 120 s.
+  return api<Draft>("/grievances/draft", { method: "POST", body: { text, language, channel }, auth: "citizen", timeoutMs: 120000 });
 }
 
 export function confirmDraft(draftId: string, body: DraftConfirmIn): Promise<GrievanceCreated> {

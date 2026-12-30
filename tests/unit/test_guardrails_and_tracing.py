@@ -66,7 +66,12 @@ def test_gpu_status_does_not_count_the_server_cpu_backup_worker(monkeypatch):
 
     monkeypatch.setattr(health.inference_gateway, "backup_status", backup_ok)
     monkeypatch.setattr(health.hub, "status", lambda: [{"worker_id": "server-cpu", "online": True, "backup": True}])
-    assert asyncio.run(health.ai()) == {"gpu_worker": "offline", "cpu_backup": "ready", "mode": "cpu-backup"}
+    out = asyncio.run(health.ai())
+    # the original values stay exactly the same (B7 only ADDED fields: cpu_backup_text / last answer time)
+    assert {k: out[k] for k in ("gpu_worker", "cpu_backup", "mode")} == {"gpu_worker": "offline", "cpu_backup": "ready",
+                                                                         "mode": "cpu-backup"}
+    assert set(out) - {"gpu_worker", "cpu_backup", "mode"} <= {"cpu_backup_text", "cpu_backup_last_answer_at",
+                                                               "cpu_backup_last_answer_ms"}
     monkeypatch.setattr(health.hub, "status", lambda: [{"worker_id": "server-cpu", "online": True, "backup": True},
                                                        {"worker_id": "laptop", "online": True, "backup": False}])
     assert asyncio.run(health.ai())["gpu_worker"] == "online"

@@ -1,4 +1,6 @@
 """Readiness and liveness checks for deployment."""
+from datetime import UTC, datetime
+
 import httpx
 from fastapi import APIRouter, Response
 
@@ -42,5 +44,10 @@ async def ai() -> dict:
     gpu = any(w["online"] and not w.get("backup") for w in hub.status())  # the server CPU worker is not the GPU
     backup = await inference_gateway.backup_status()
     mode = "gpu" if gpu else "cpu-backup" if backup["ready"] else "human-review-only"
+    last = inference_gateway.backup_last_answer
     return {"gpu_worker": "online" if gpu else "offline", "cpu_backup": "ready" if backup["ready"] else "offline",
-            "mode": mode}
+            "mode": mode,
+            # B7 (added fields only): "ready" means reachable with its models; it is much slower than the GPU.
+            "cpu_backup_text": "running, but slower than the GPU" if backup["ready"] else "offline",
+            "cpu_backup_last_answer_at": datetime.fromtimestamp(last["at"], UTC).isoformat() if last["at"] else None,
+            "cpu_backup_last_answer_ms": last["ms"]}

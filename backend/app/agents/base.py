@@ -11,6 +11,23 @@ from app.observability import tracing
 from app.observability.audit_logger import log_agent
 from app.observability.pii_masking import mask
 
+# Change 6: structured results for the trace. IDs, codes and numbers only (no complaint text, summary or place).
+SAFE = ("outcome", "reasons", "policy_version", "department_id", "rag_agreement", "keyword_fit", "rag_prior",
+        "delay_risk", "basis", "sample_size", "predicted_late", "recurrence", "recent_count", "group_id", "fallback")
+
+
+def safe_output(out: dict) -> dict:
+    """Structured result for the trace. IDs and numbers only: no complaint text, summary or place."""
+    data = {k: out[k] for k in SAFE if k in out}
+    if out.get("similar_cases"):
+        data["similar_case_ids"] = [c["case_id"] for c in out["similar_cases"]]
+    if out.get("candidates"):
+        data["duplicate_candidates"] = [{"id": c["grievance_id"], "similarity": c["similarity"]}
+                                        for c in out["candidates"]]
+    if out.get("draft"):
+        data["draft"] = {k: out["draft"].get(k) for k in ("category_id", "severity", "urgency", "missing")}
+    return data
+
 
 async def run_step(db: AsyncSession, name: str, work: Callable[[], Awaitable[AgentResult]], *,
                    trace_id: str | None, span_input: dict | None = None,
@@ -21,6 +38,7 @@ async def run_step(db: AsyncSession, name: str, work: Callable[[], Awaitable[Age
         result = await work()
         result.ms = int((time.perf_counter() - started) * 1000)
         span.update(output=mask({"action": result.action, "summary": result.summary, "rules": result.rule_ids,
-                                 "confidence": result.confidence, "model": result.model, "ms": result.ms}))
+                                 "confidence": result.confidence, "model": result.model, "ms": result.ms,
+                                 "result": safe_output(result.output or {})}))
     await log_agent(db, result, trace_id)
     return result

@@ -83,7 +83,9 @@ export default function TrackingView({ view, proof, onChanged, saidNo = false }:
         )}
         {view.department && <p>{t.department}: {serviceName(lang, view.department)}</p>}
         <p>{t.submittedOn}: {formatDate(view.submitted_at, lang)}</p>
-        {view.sla_due_at && <p>{t.dueBy}: {formatDate(view.sla_due_at, lang)}</p>}
+        {view.sla_due_at && (
+          <p>{t.dueBy}: {formatDate(view.sla_due_at, lang)}<small className="block text-xs text-muted">{t.demoDeadline}</small></p>
+        )}
       </div>
       {proof === "citizen" && view.questions && view.questions.length > 0 && (
         <MoreDetails gid={view.grievance_id} questions={view.questions} onSaved={onChanged} />

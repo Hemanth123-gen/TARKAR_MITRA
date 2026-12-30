@@ -5,14 +5,37 @@
 """
 from __future__ import annotations
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.base import run_step
 from app.agents.duplicate import service, similarity
 from app.agents.result import AgentResult
 from app.config import get_settings
 from app.core import job_queue
 from app.core.unit_of_work import UnitOfWork
 from app.database.models import Grievance
+
+
+async def recheck_skipped(db: AsyncSession, limit: int = 50) -> int:
+    """D3: a check skipped while the embedding model was down runs again once the case has its vector
+    (the backfill job adds it later). Same agent, same audit row, same saved candidates as the workflow.
+    Only open cases that were already routed: a SUBMITTED case still runs its own check in the workflow."""
+    gids = (await db.execute(text(
+        "SELECT g.grievance_id FROM grievances g "
+        "WHERE g.embedding IS NOT NULL AND g.status IN ('ROUTED', 'HUMAN_REVIEW', 'ASSIGNED', 'IN_PROGRESS', "
+        "'REOPENED') AND EXISTS (SELECT 1 FROM audit_log a WHERE a.record_id = g.grievance_id "
+        "AND a.action = 'DUPLICATE_CHECK_SKIPPED') AND NOT EXISTS (SELECT 1 FROM audit_log a "
+        "WHERE a.record_id = g.grievance_id AND a.action = 'DUPLICATE_CHECKED') "
+        "ORDER BY g.created_at LIMIT :n"), {"n": limit})).scalars().all()
+    for gid in gids:
+        g = await db.get(Grievance, gid)
+        res = await run_step(db, "duplicate", lambda g=g: run(db, g), trace_id=None,
+                             span_input={"grievance_id": gid, "recheck": True}, session_id=gid)
+        async with UnitOfWork(db):
+            g = await db.get(Grievance, gid)
+            g.duplicate_candidates = res.output["candidates"]
+    return len(gids)
 
 
 async def run(db: AsyncSession, grievance: Grievance) -> AgentResult:

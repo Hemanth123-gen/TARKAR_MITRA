@@ -30,7 +30,7 @@ export default function ComplaintCard({ c, s, children }: { c: CardData; s: Site
           </li>
         ))}
       </ol>
-      <p className="du">{c.closed ? s("tC") : c.due && <>{s("by")}<b>{c.due}</b></>}</p>
+      <p className="du">{c.closed ? s("tC") : c.due && <>{s("by")}<b>{c.due}</b><small>{s("demoDl")}</small></>}</p>
       {children}
     </li>
   );

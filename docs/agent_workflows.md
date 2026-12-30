@@ -117,14 +117,17 @@ Runs every 10 minutes under an advisory lock, on business time (the demo clock c
 | Kind | When |
 |---|---|
 | SLA_WARNING | 75% of the SLA time used, or delay risk ≥ 0.70 once half the time is used |
-| SLA_BREACH | Deadline passed: escalation level = full SLA periods overdue, **capped at 3** |
+| SLA_BREACH | Deadline passed: the case moves up one level (see below) |
 
-Escalation levels: 1 = department head, 2 = district office, 3 = Collector (`MAX_ESCALATION = 3`, never beyond).
+Escalation levels (Extension 07, `backend/app/escalation/service.py`): 0 = duty officer → 1 = supervisor → 2 = senior
+officer → a missed deadline at level 2 = **human intervention** (`needs_human`; nothing is closed). Each level gets
+its own new deadline from the category's escalation hours; the original date and deadline are kept.
 Escalation is a level on the ticket, not a status. Each breach writes an audit row and a `grievance.escalated`
 event. One alert per ticket + kind + level, so re-runs never repeat alerts. Sensitive tickets alert only the
 sensitive-case officer, with no complaint details.
 
-A **citizen dispute** or "not fixed" answer reopens the ticket and adds one escalation level, also capped at 3.
+A **citizen dispute** or "not fixed" answer reopens the **same** ticket and moves it up one level (to the supervisor
+first), with the same levels as above.
 Only the citizen can confirm a fix: CLOSED needs `citizen_confirmed_resolution` (OPA `T-CLOSE-NEEDS-CITIZEN-YES`).
 
 ## 9. Queues and delivery

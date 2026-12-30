@@ -238,7 +238,7 @@ function FailureResult({ d }: { d: Json }) {
           </tbody>
         </table>
       </div>
-      <p className="text-sm">{x("Live now: GPU worker {gpu}, CPU backup {cpu}.", { gpu: live.gpu_worker_online ? x("online") : x("offline"), cpu: live.cpu_backup ? x("ready") : x("offline") })}</p>
+      <p className="text-sm">{x("Live now: GPU worker {gpu}, CPU backup {cpu}.", { gpu: live.gpu_worker_online ? x("online") : x("offline"), cpu: live.cpu_backup ? x("running, but slower than the GPU") : x("offline") })}</p>
       {typeof d.note === "string" && <p className="text-xs text-muted">{d.note}</p>}
     </div>
   );
@@ -247,7 +247,9 @@ function FailureResult({ d }: { d: Json }) {
 function AiHealthCard({ me }: { me: Me | null }) {
   const links = useSiteLinks();
   const { x } = useStaffText();
-  const health = useLoad(() => api<AiHealth>("/health/ai"));
+  // B7: the last three fields are newer additions to /health/ai (older servers may not send them)
+  const health = useLoad(() => api<AiHealth & { cpu_backup_text?: string; cpu_backup_last_answer_at?: string | null;
+    cpu_backup_last_answer_ms?: number | null }>("/health/ai"));
   const canWorker = !!me && LEADS.includes(me.role);
   const worker = useLoad(() => (canWorker ? api<Json>("/worker/status", { auth: "staff" }) : Promise.resolve(null)), String(canWorker));
   const h = health.data;
@@ -262,9 +264,17 @@ function AiHealthCard({ me }: { me: Me | null }) {
       {h && (
         <div className="flex flex-wrap gap-3" aria-live="polite">
           <span className={`rounded-lg px-3 py-2 font-semibold ${h.gpu_worker === "online" ? "bg-brand-600 text-white" : "bg-gray-200 text-ink"}`}>{x("GPU worker:")} {h.gpu_worker}</span>
-          <span className={`rounded-lg px-3 py-2 font-semibold ${h.cpu_backup === "ready" ? "bg-brand-600 text-white" : "bg-red-700 text-white"}`}>{x("CPU backup:")} {h.cpu_backup}</span>
+          <span className={`rounded-lg px-3 py-2 font-semibold ${h.cpu_backup === "ready" ? "bg-brand-600 text-white" : "bg-red-700 text-white"}`}>{x("CPU backup:")} {h.cpu_backup === "ready" ? x("running, but slower than the GPU") : x("offline")}</span>
           <span className="rounded-lg bg-saffron-50 px-3 py-2 font-semibold text-saffron-700">{x("Mode:")} {h.mode}</span>
         </div>
+      )}
+      {h && h.cpu_backup === "ready" && (
+        <p className="text-sm">
+          {h.cpu_backup_last_answer_at
+            ? x("CPU backup last real answer: {when} (took {s} s).", { when: formatDate(h.cpu_backup_last_answer_at),
+                s: String(Math.round((h.cpu_backup_last_answer_ms ?? 0) / 1000)) })
+            : x("CPU backup has not answered a request since the server started.")}
+        </p>
       )}
       {worker.data && Array.isArray(worker.data.workers) && (
         <p className="text-sm">{x("Connected workers:")} {(worker.data.workers as Json[]).length === 0 ? x("none") : (worker.data.workers as Json[]).map((w) => `${w.worker_id} (${w.online ? x("online") : x("offline")})`).join(", ")}</p>

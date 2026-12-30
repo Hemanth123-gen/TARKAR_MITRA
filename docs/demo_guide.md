@@ -8,9 +8,10 @@ A repeatable script for showing Takrar Mitra (about 15 minutes). Every step uses
 | Public status page | https://status.takrarmitra.duckdns.org |
 | API docs | https://takrarmitra.duckdns.org/api/docs |
 
-**Accounts:** use the demo staff accounts (credentials held by the team). Staff sign-in needs a password and
-an authenticator code. Demo roles: duty officers for Public Works, Water Supply and Sanitation, a sensitive-case
-officer, a supervisor and an admin. Citizens need no account.
+**Accounts:** use the demo staff accounts (credentials held by the team). Staff sign in with a password; the
+authenticator code is asked only when `STAFF_2FA_REQUIRED=true` (off by default for the demo). Demo roles: duty
+officers for each department, a sensitive-case officer, a supervisor, a senior officer and an admin. Citizens sign
+up and log in (username, mobile number and password).
 
 **Demo data:** synthetic only. Seeded demo tickets use fake `99999-xxxxx` numbers; the 800 history cases are the
 organisers' synthetic dataset. Messages go to the mock inbox (Mailpit), never to real phones.
@@ -81,7 +82,8 @@ Then sign in as the **sensitive-case officer**: the **Sensitive queue** shows th
 Sign in as the **supervisor**.
 1. All departments are visible; sensitive tickets show only ticket number and deadline (`TICKET_ONLY`).
 2. **SLA alerts**: on Admin → Feature flags → Demo clock, move the clock forward (for example 72 hours), then
-   run the SLA check. Warnings and escalations appear; escalation stops at level 3 (Collector).
+   run the SLA check. Warnings and escalations appear. A missed deadline moves the case up: supervisor → senior
+   officer → human intervention (the case is flagged for a person; nothing is closed).
 3. Set the demo clock back to 0 afterwards.
 
 The **admin** account manages flags and reads the policy page (`/admin/policies`) but sees no complaint content

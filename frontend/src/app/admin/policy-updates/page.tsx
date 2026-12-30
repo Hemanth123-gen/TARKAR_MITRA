@@ -21,6 +21,10 @@ interface Result {
   outcome: "ACTIVATED" | "REJECTED" | "ALREADY_ACTIVE" | "CHECKED"; version: string; active_version: string;
   problems: Problem[]; summary: Record<string, unknown>; changes: Change[];
 }
+interface CaseTest {
+  rules: string | null; rejected: boolean; problems: { file?: string; row: number | null; column?: string | null; cause: string }[];
+  total?: number; department_changed?: number; review_needed?: number; details_needed?: number; skipped?: number;
+}
 interface Overview {
   active: string;
   versions: { version: string; status: string; activated_at: string; activated_by: string | null; summary: Record<string, unknown> }[];
@@ -48,6 +52,7 @@ export default function PolicyUpdatesPage() {
   const picker = useRef<HTMLInputElement>(null);
   const [version, setVersion] = useState("");
   const [picked, setPicked] = useState<File[]>([]);
+  const [casesSkipped, setCasesSkipped] = useState(false); // policy_cases.csv picked with the rules: test data only
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +60,7 @@ export default function PolicyUpdatesPage() {
   function onPick(list: FileList | null) {
     const files = [...(list ?? [])].filter((f) => FILES.includes(f.name));
     setPicked(files);
+    setCasesSkipped([...(list ?? [])].some((f) => f.name === "policy_cases.csv"));
     setResult(null);
     // a folder picked as a whole is named like the version (V2, V3, V4)
     const folder = (list?.[0] as (File & { webkitRelativePath?: string }) | undefined)?.webkitRelativePath?.split("/")[0];
@@ -80,6 +86,35 @@ export default function PolicyUpdatesPage() {
     }
   }
 
+  // "Test the rules": policy_cases.csv is TEST data. The server only counts; nothing is saved or activated.
+  const casePicker = useRef<HTMLInputElement>(null);
+  const [testing, setTesting] = useState(false);
+  const [caseResult, setCaseResult] = useState<CaseTest | null>(null);
+  const [caseError, setCaseError] = useState<string | null>(null);
+
+  async function testCases() {
+    setCaseError(null);
+    setCaseResult(null);
+    const f = casePicker.current?.files?.[0];
+    if (!f) { setCaseError(x("Choose the policy_cases.csv file.")); return; }
+    const useFiles = FILES.every((n) => picked.some((p) => p.name === n));
+    setTesting(true);
+    try {
+      const body: Record<string, unknown> = { cases: toBase64(await f.arrayBuffer()) };
+      if (useFiles) {
+        const files: Record<string, string> = {};
+        for (const p of picked) files[p.name] = toBase64(await p.arrayBuffer());
+        body.files = files;
+        if (/^V\d{1,3}$/.test(version)) body.version = version;
+      }
+      setCaseResult(await api<CaseTest>("/policy/test-cases", { method: "POST", auth: "staff", body, timeoutMs: 60000 }));
+    } catch (err) {
+      setCaseError(errorDetail(err));
+    } finally {
+      setTesting(false);
+    }
+  }
+
   const s = result?.summary ?? {};
   const list = (v: unknown) => (Array.isArray(v) && v.length ? v.join(", ") : "—");
   return (
@@ -97,15 +132,15 @@ export default function PolicyUpdatesPage() {
             {canApply && (
               <section className="card space-y-4" aria-labelledby="up-h">
                 <h2 id="up-h" className="text-xl font-bold">{x("Apply an update")}</h2>
-                <div className="grid gap-4 md:grid-cols-[10rem_1fr]">
-                  <label className="grid gap-1 font-semibold">{x("Version")}
+                <div className="grid gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
+                  <label className="grid min-w-0 gap-1 font-semibold">{x("Version")}
                     <input value={version} onChange={(e) => setVersion(e.target.value.trim().toUpperCase())} placeholder="V2" maxLength={4}
-                           className="rounded-lg border border-gray-400 px-3 py-2 font-mono" />
+                           className="w-full min-w-0 rounded-lg border border-gray-400 px-3 py-2 font-mono" />
                   </label>
-                  <div className="grid gap-1">
+                  <div className="grid min-w-0 gap-1">
                     <span className="font-semibold">{x("The four files")}</span>
                     <input ref={picker} type="file" accept=".csv,text/csv" multiple onChange={(e) => onPick(e.target.files)}
-                           className="rounded-lg border border-dashed border-gray-400 p-3" />
+                           className="w-full min-w-0 rounded-lg border border-dashed border-gray-400 p-3" />
                     <p className="text-sm text-muted">{FILES.map((n) => (
                       <span key={n} className={`mr-3 inline-block ${picked.some((f) => f.name === n) ? "font-semibold text-green-800" : ""}`}>
                         {picked.some((f) => f.name === n) ? "✓ " : "○ "}{n}</span>))}</p>
@@ -115,6 +150,11 @@ export default function PolicyUpdatesPage() {
                   <button type="button" className="btn-secondary" disabled={busy} onClick={() => void send(true)}>{x("Check first (nothing changes)")}</button>
                   <button type="button" className="btn-primary" disabled={busy} onClick={() => void send(false)}>{busy ? x("Please wait…") : x("Activate")}</button>
                 </div>
+                {casesSkipped && (
+                  <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
+                    {x("policy_cases.csv is test data. It was not imported.")} {x("Use “Test the rules” below to check it.")}
+                  </p>
+                )}
                 {error && <p role="alert" className="font-semibold text-red-800">{error}</p>}
               </section>
             )}
@@ -128,12 +168,12 @@ export default function PolicyUpdatesPage() {
                         : x("{v} rejected. {a} stays active.", { v: result.version, a: result.active_version })}
                 </h2>
                 {result.problems.length > 0 && (
-                  <table className="mt-3 w-full text-left text-sm">
+                  <div className="table-wrap mt-3"><table className="w-full text-left text-sm">
                     <thead><tr><th className="py-1">{x("File")}</th><th>{x("Row")}</th><th>{x("Column")}</th><th>{x("What is wrong")}</th></tr></thead>
                     <tbody>{result.problems.map((p, i) => (
                       <tr key={i} className="border-t border-red-200"><td className="py-1 font-mono">{p.file}</td><td>{p.row ?? "—"}</td>
                         <td className="font-mono">{p.column ?? "—"}</td><td>{p.cause}</td></tr>))}</tbody>
-                  </table>
+                  </table></div>
                 )}
                 {(result.outcome === "ACTIVATED" || result.outcome === "CHECKED") && (
                   <>
@@ -162,13 +202,50 @@ export default function PolicyUpdatesPage() {
               </section>
             )}
 
+            {canApply && (
+              <section className="card space-y-4" aria-labelledby="test-h">
+                <h2 id="test-h" className="text-xl font-bold">{x("Test the rules")}</h2>
+                <p className="max-w-3xl text-sm">{x("Choose policy_cases.csv to see what the rules would do to each test case. It is test data only: nothing is saved, and the active rules do not change. If the four files are chosen above, they are tested instead of the active rules.")}</p>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="grid w-full min-w-0 gap-1 font-semibold sm:w-auto sm:min-w-72 sm:flex-1">{x("Test cases file")}
+                    <input ref={casePicker} type="file" accept=".csv,text/csv" onChange={() => { setCaseResult(null); setCaseError(null); }}
+                           className="w-full min-w-0 rounded-lg border border-dashed border-gray-400 p-3 font-normal" />
+                  </label>
+                  <button type="button" className="btn-secondary" disabled={testing} onClick={() => void testCases()}>
+                    {testing ? x("Please wait…") : x("Test (nothing is saved)")}
+                  </button>
+                </div>
+                {caseError && <p role="alert" className="font-semibold text-red-800">{caseError}</p>}
+                {caseResult && (
+                  <div aria-live="polite" className="space-y-2">
+                    <p className="text-sm">{x("Rules tested:")} <b>{caseResult.rules ?? "—"}</b></p>
+                    {caseResult.rejected ? (
+                      <p className="font-semibold text-red-800">{x("The four files have problems, so they cannot be tested. Use “Check first” above to see them.")}</p>
+                    ) : (
+                      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        {([["Total cases", caseResult.total], ["Department changes", caseResult.department_changed],
+                           ["Cases needing review", caseResult.review_needed], ["Cases needing details", caseResult.details_needed]] as const).map(([k, v]) => (
+                          <div key={k} className="rounded-xl bg-brand-50 p-4"><dt className="text-sm">{x(k)}</dt><dd className="text-2xl font-bold">{String(v ?? 0)}</dd></div>
+                        ))}
+                      </dl>
+                    )}
+                    {!caseResult.rejected && (caseResult.skipped ?? 0) > 0 && (
+                      <p className="text-sm text-muted">{x("{n} row(s) skipped:", { n: String(caseResult.skipped) })}{" "}
+                        {caseResult.problems.map((p) => `${x("row")} ${p.row}: ${p.cause}`).join("; ")}</p>
+                    )}
+                    {!caseResult.rejected && <p className="text-xs text-muted">{x("Department changes are counted against the original rules (V1).")}</p>}
+                  </div>
+                )}
+              </section>
+            )}
+
             <section className="card" aria-labelledby="log-h">
               <h2 id="log-h" className="text-xl font-bold">{x("Version log")}</h2>
-              <table className="mt-3 w-full text-left text-sm">
+              <div className="table-wrap mt-3"><table className="w-full text-left text-sm">
                 <thead className="text-muted [&_th]:px-2"><tr><th className="py-2">{x("When")}</th><th>{x("Version")}</th><th>{x("Result")}</th><th>{x("By")}</th><th>{x("Details")}</th></tr></thead>
                 <tbody>{o.log.map((e, i) => (
-                  <tr key={i} className="border-t border-gray-200 align-top [&_td]:px-2">
-                    <td className="py-2 whitespace-nowrap">{formatDate(e.at, lang)}</td><td className="font-mono">{e.version}</td>
+                  <tr key={i} className="border-t border-gray-200 align-top [&_td]:px-2 [&_td]:py-2">
+                    <td className="whitespace-nowrap">{formatDate(e.at, lang)}</td><td className="font-mono">{e.version}</td>
                     <td><span className={`rounded border px-2 py-0.5 text-xs font-bold ${TONE[e.outcome] ?? ""}`}>{e.outcome}</span></td>
                     <td>{e.actor ?? "—"}</td>
                     <td>{e.problems.length ? e.problems.map((p) => `${p.file}${p.row ? ` row ${p.row}` : ""}: ${p.cause}`).join("; ")
@@ -178,7 +255,7 @@ export default function PolicyUpdatesPage() {
                     <tr key="v1" className="border-t border-gray-200 [&_td]:px-2"><td className="py-2">{formatDate(v.activated_at, lang)}</td><td className="font-mono">V1</td>
                       <td><span className="rounded border px-2 py-0.5 text-xs font-bold">{x("ORIGINAL")}</span></td><td>dataset</td><td>{x("The original dataset")}</td></tr>))}
                 </tbody>
-              </table>
+              </table></div>
             </section>
           </>
         )}

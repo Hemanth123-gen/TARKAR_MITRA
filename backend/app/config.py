@@ -51,7 +51,10 @@ class Settings(BaseSettings):
     llm_backup_url: str = "http://host.docker.internal:11434"  # server: http://ollama:11434 (CPU backup container)
     llm_backup_model: str = "qwen3:1.7b"
     embed_model: str = "bge-m3"
-    llm_timeout_seconds: float = 25.0
+    llm_timeout_seconds: float = 25.0           # laptop GPU worker / primary Ollama (fast)
+    # the server CPU backup (qwen3:1.7b) is slower: measured 30 Dec on the server with the intake prompt,
+    # 28 s warm and 55 s when the model first loads, so it gets its own, longer limit
+    llm_backup_timeout_seconds: float = 90.0
     # Extension 04: small vision model (multimodal, already used locally) that describes before / after photos.
     # Only the laptop GPU worker / primary Ollama run it; the CPU backup has no vision model -> "not available".
     vision_model: str = "gemma3:4b"

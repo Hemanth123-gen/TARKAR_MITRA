@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -68,7 +69,10 @@ def transcribe_sync(body: dict) -> dict:
     # skipping the check keeps the reply within 1 s (measured 29 Dec: 1.06-1.08 s with it on every turn).
     # It runs AT THE SAME TIME as the English transcription; the other model runs only if the audio is clearly
     # Hindi/Marathi.
-    lid = _POOL.submit(_engine("en").spoken_language, audio) if lang == "en" else None
+    # The server CPU backup skips it (STT_SKIP_LID=1): on 2 CPU threads it doubled the English time (measured
+    # 30 Dec: whisper small 4.4 s + language check 3.8 s at the same time -> over the 10 s limit).
+    check = lang == "en" and os.environ.get("STT_SKIP_LID") != "1"
+    lid = _POOL.submit(_engine("en").spoken_language, audio) if check else None
     out = _engine(lang).transcribe(audio, lang)
     detected, prob, use = "", 0.0, lang
     if lid is not None:

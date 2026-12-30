@@ -1,7 +1,7 @@
 {
  "standard": "OWASP ASVS 5.0.0 (May 2025)",
  "target_level": 2,
- "scope_note": "Mapped at chapter level to the code and tests that prove each control. Requirement-level IDs are checked against the official ASVS list before the final submission.",
+ "scope_note": "Self-assessment at chapter level: each chapter is mapped to the code and tests that prove it. This is not a requirement-by-requirement audit.",
  "chapters": [
   {
    "id": "V1",
@@ -50,18 +50,24 @@
    "id": "V5",
    "name": "File Handling",
    "status": "partial",
-   "how": "No user file uploads yet; voice audio limits (size/length) arrive with the voice pipeline",
-   "proof": []
+   "how": "Repair photos (officers only, at most 8 per case): JPEG / PNG / WebP only, at most 6 MB and 40 million pixels (decompression-bomb safe), only those image decoders run; the time and GPS are read for the repair check, then the photo is re-encoded without EXIF / GPS / maker data and stored encrypted. Voice audio is stored encrypted and deleted after 30 days; a voice call is limited to 20 turns and rate-limited. Not done: no virus scan (photos are re-encoded instead)",
+   "proof": [
+    "backend/app/evidence/images.py",
+    "backend/app/evidence/service.py",
+    "backend/app/voice/websocket.py",
+    "tests/unit/test_evidence.py"
+   ]
   },
   {
    "id": "V6",
    "name": "Authentication",
-   "status": "done",
-   "how": "Argon2id passwords; TOTP 2-factor for officers/admin; 5 failures -> 15 min lock; citizen OTP 6 digits / 5 min / 5 tries, stored hashed",
+   "status": "partial",
+   "how": "Argon2id passwords; 5 wrong tries -> 15 min lock (staff and citizens); citizens log in with username + password + their mobile number. The TOTP 2-step code for staff is built and tested but OFF by default (demo setting); it is switched on with STAFF_2FA_REQUIRED=true. Until it is on, staff log in with a password only",
    "proof": [
     "backend/app/security/passwords.py",
+    "backend/app/security/auth.py",
     "backend/app/security/totp.py",
-    "backend/app/security/otp.py",
+    "backend/app/config.py",
     "tests/scenarios/test_live_core.py"
    ]
   },
@@ -100,7 +106,7 @@
    "id": "V10",
    "name": "OAuth and OIDC",
    "status": "n/a",
-   "how": "No OAuth/OIDC provider is used (citizens use mobile OTP; staff use password + TOTP)",
+   "how": "No OAuth/OIDC provider is used (citizens use username + password + mobile; staff use a password, plus a TOTP code when STAFF_2FA_REQUIRED=true)",
    "proof": []
   },
   {

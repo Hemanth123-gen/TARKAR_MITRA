@@ -310,6 +310,16 @@
   .sbar a:hover, .sbar button:hover { background: rgba(106,63,176,.1); }
   .sbar a[aria-current=page] { background: var(--p); color: #fff; }
   .sbar .out { margin-top: 8px; color: #a8233c; }
+  .sitems { display: grid; gap: 4px; }
+  .sbar .sbt { min-height: 40px; color: var(--mut); font-size: 14.5px; }
+  @media (min-width: 821px) {
+    .cdash { transition: grid-template-columns .2s var(--ease); }
+    .cdash.shut { grid-template-columns: 76px minmax(0,1fr); }
+    .cdash.shut .sbar { padding: 10px; }
+    .cdash.shut .sbar .who { display: none; }
+    .cdash.shut .sbar a, .cdash.shut .sbar button { justify-content: center; padding: 0; }
+    .cdash.shut .sbar a span, .cdash.shut .sbar button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  }
   .cmain h1 { font-size: calc(clamp(30px,3.4vw,42px)*var(--hs)); }
   .cmain .h3, .acf h3 { font-size: calc(24px*var(--hs)); margin-bottom: 6px; }
   .cmain .sub, .acf .sub { color: var(--sub); line-height: 1.45; }
@@ -360,6 +370,7 @@
   .tr .n i { box-shadow: 0 0 0 5px var(--pl); }
   .du { font-size: 14.5px; color: var(--mut); line-height: 1.4; }
   .du b { display: block; color: var(--ink); font-size: 16.5px; }
+  .du small { display: block; font-size: 12.5px; color: var(--mut); }
   .q { grid-column: 2/-1; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding-top: 14px; }
   /* parts that only the real app has */
   .town { background: url("/story/town.svg") center bottom / cover no-repeat; }
@@ -422,6 +433,8 @@
     .sbar .who { display: none; }
     .sbar a, .sbar button { flex: none; white-space: nowrap; }
     .sbar .out { margin-top: 0; }
+    .sitems { display: contents; }
+    .cdash.shut .sitems { display: none; }
     .stats { gap: 8px; }
     .stats a { padding: 14px 12px; border-radius: 16px; font-size: 14.5px; line-height: 1.3; }
     .stats b { font-size: 32px; }

@@ -66,6 +66,12 @@ def keyword_fit(category_id: str, keyword_categories: list[str]) -> float | None
 
 
 def combined_confidence(llm: float | None, rag: float | None, keyword: float | None) -> float:
-    """Plan: average of LLM agreement, RAG agreement and rule fit (only the parts that exist)."""
+    """Plan: average of LLM agreement, RAG agreement and rule fit (only the parts that exist).
+
+    D2: keywords alone are never enough. With the AI down there is no LLM answer and no embedding (so no RAG);
+    the keywords also picked the fallback category, so they would only be agreeing with themselves. Then the
+    confidence is 0 and OPA sends the case to a human (R-LOW-CONFIDENCE)."""
+    if llm is None and rag is None:
+        return 0.0
     parts = [p for p in (llm, rag, keyword) if p is not None]
     return round(sum(parts) / len(parts), 3) if parts else 0.0

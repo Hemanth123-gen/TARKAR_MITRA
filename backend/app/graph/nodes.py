@@ -38,7 +38,8 @@ async def intake(state: GrievanceState) -> dict:
             trace_id=trace, span_input={"draft_id": did})
         res = await run_step(db, "intake", lambda: intake_agent.run(
             db, draft_id=did, text=text, language=state["language"], rag_prior_category=mem.output["rag_prior"]),
-            trace_id=trace, span_input={"draft_id": did, "language": state["language"], "text": text})
+            trace_id=trace, span_input={"draft_id": did, "language": state["language"],
+                                                "text_length": len(text)})  # never the words (names, places)
     draft = res.output["draft"]
     rag = memory_service.rag_agreement(draft["category_id"], mem.output["vector_hits"])
     kw = memory_service.keyword_fit(draft["category_id"], mem.output["keyword_categories"])

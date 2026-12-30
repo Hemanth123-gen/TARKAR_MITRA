@@ -1,6 +1,6 @@
 """Citizen feedback and disputes. "Not fixed" or a dispute REOPENS the case and escalates it.
 
-The citizen proves ownership with the secret tracking token or a citizen token (mobile OTP).
+The citizen proves ownership with the secret tracking token or a citizen token (account login).
 """
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
