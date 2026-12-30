@@ -17,6 +17,7 @@ import { useNow } from "@/hooks/useNow";
 import { useStaffText } from "@/lib/staff-text";
 import { ApiError, errorDetail, newIdempotencyKey } from "@/services/api";
 import { assignGrievance, changeStatus, getGrievance, getTimeline } from "@/services/complaint.service";
+import { canTake, listStaff } from "@/services/staff.service";
 import { MOVES, type Me, type StaffView, type StatusName, type TimelineRow } from "@/types/api";
 import { formatDate, pct, slaText } from "@/utils/format";
 
@@ -132,10 +133,15 @@ function Assigner({ g, me, onChanged }: { g: StaffView; me: Me; onChanged(msg?: 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const canSelf = me.role === "OFFICER" || me.role === "SENSITIVE_OFFICER";
   const assignable = MOVES[g.status].includes("ASSIGNED");
+  // A sensitive case may go to the sensitive-case officer of any department, so no department filter then.
+  const staff = useLoad(() => listStaff(g.sensitive ? null : g.department_id), `${g.sensitive}-${g.department_id}`);
+  const people = (staff.data ?? []).filter((p) => canTake(p, g));
+  const roleText = (r: string) => (r === "SENSITIVE_OFFICER" ? x("Sensitive-case officer") : x("Officer"));
+  const current = g.assigned_to ? (staff.data ?? []).find((p) => p.id === g.assigned_to) : undefined;
 
   async function assign(id: string) {
-    if (!/^[0-9a-fA-F-]{36}$/.test(id)) {
-      setMsg({ ok: false, text: x("Enter the officer's staff ID (36-character UUID).") });
+    if (!id) {
+      setMsg({ ok: false, text: x("Choose an officer") });
       return;
     }
     setBusy(true);
@@ -155,7 +161,9 @@ function Assigner({ g, me, onChanged }: { g: StaffView; me: Me; onChanged(msg?: 
   return (
     <div className="space-y-3">
       <p className="text-sm">
-        {x("Currently assigned to:")} <span className="font-mono">{g.assigned_to ? (g.assigned_to === me.id ? x("you") : g.assigned_to) : x("nobody")}</span>
+        {x("Currently assigned to:")}{" "}
+        {!g.assigned_to ? x("nobody") : g.assigned_to === me.id ? x("you")
+          : current ? <b>{current.display_name}</b> : <span className="font-mono">{g.assigned_to}</span>}
       </p>
       {!assignable ? (
         <p className="text-sm text-muted">{x("Assignment is possible from ROUTED, HUMAN REVIEW or REOPENED.")}</p>
@@ -164,9 +172,19 @@ function Assigner({ g, me, onChanged }: { g: StaffView; me: Me; onChanged(msg?: 
           {canSelf && (
             <button type="button" className="btn-primary" disabled={busy} onClick={() => void assign(me.id)}>{x("Assign to me")}</button>
           )}
-          <div className="min-w-72 flex-1">
-            <label htmlFor="staff-id" className="field-label text-sm">{x("Or assign to officer (staff ID)")}</label>
-            <input id="staff-id" className="field font-mono" value={staffId} maxLength={36} onChange={(e) => setStaffId(e.target.value.trim())} />
+          <div className="min-w-0 flex-1 sm:min-w-72">
+            <label htmlFor="staff-id" className="field-label text-sm">{x("Or assign to an officer")}</label>
+            <select id="staff-id" className="field" value={staffId} disabled={staff.loading || people.length === 0}
+                    onChange={(e) => setStaffId(e.target.value)}>
+              <option value="">{staff.loading ? x("Loading…") : x("Choose an officer")}</option>
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.display_name} · {roleText(p.role)}{p.department_id ? ` · ${p.department_id}` : ""}{p.id === me.id ? ` (${x("you")})` : ""}
+                </option>
+              ))}
+            </select>
+            {!staff.loading && (staff.error ? <p className="mt-1 text-sm text-red-800">{x("Could not load the officer list.")}</p>
+              : people.length === 0 && <p className="mt-1 text-sm text-muted">{x("No officer is available for this case.")}</p>)}
           </div>
           <button type="button" className="btn-secondary" disabled={busy || !staffId} onClick={() => void assign(staffId)}>{x("Assign")}</button>
         </div>
