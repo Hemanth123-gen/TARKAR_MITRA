@@ -6,7 +6,8 @@ WORKDIR /srv
 COPY cpu-worker/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 # English model baked in at build time, so the running worker needs no internet
-RUN python -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')"
+# (base is the one the server uses: STT_EN_MODEL=base in docker-compose.yml; small stays as a fallback)
+RUN python -c "from faster_whisper import WhisperModel; [WhisperModel(m, device='cpu', compute_type='int8') for m in ('base', 'small')]"
 COPY ai-worker/worker ./worker_shared
 COPY cpu-worker/worker ./worker
 # the shared code imports itself as `worker.*` (also inside functions): point those imports at worker_shared

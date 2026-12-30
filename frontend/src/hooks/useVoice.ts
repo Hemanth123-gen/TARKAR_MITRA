@@ -62,7 +62,9 @@ export function useVoice(onDraft: (draft: Draft, words: string, name: string) =>
       },
       onLatency: () => {},
       onMode: () => {},
-      onError: (kind, message) => setError(kind === "denied" ? t.micDenied : message === "text-only" ? t.micTextOnly : t.micUnavailable),
+      // English on the server CPU backup can be too slow: point the citizen to Marathi / Hindi or typing
+      onError: (kind, message) => setError(kind === "denied" ? t.micDenied
+        : message === "text-only" ? (lang === "en" ? t.micEnSlow : t.micTextOnly) : t.micUnavailable),
     });
     s.setMuted(!sound);
     session.current = s;

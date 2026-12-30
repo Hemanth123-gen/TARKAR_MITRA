@@ -64,6 +64,8 @@ def drop_phantom(text: str) -> str:
 
 class WhisperEnglish:
     def __init__(self) -> None:
+        # the laptop GPU uses "small"; the server CPU backup sets STT_EN_MODEL=base (measured 30 Dec on 2 CPU
+        # threads: small 4.2-4.8 s, base ~1.4 s for a 4-8 s turn)
         self.size = os.environ.get("STT_EN_MODEL", "small")
         self.threads = max(2, (os.cpu_count() or 4) // 2)
         self._lock = threading.Lock()

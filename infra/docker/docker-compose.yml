@@ -269,6 +269,9 @@ services:
       WORKER_CLIENT_KEY: /certs/cpu-worker.key
       WORKER_STT: "1"
       OMP_NUM_THREADS: "2"
+      # English on the CPU backup: the smaller model and no extra language check, so a turn fits the 10 s limit
+      STT_EN_MODEL: base
+      STT_SKIP_LID: "1"
     volumes:
       - /opt/takrar-models/indic:/models/indic:ro          # IndicConformer int8 (uploaded once by deploy.sh)
       - /opt/takrar-models/worker-certs:/certs:ro          # this worker's client certificate (deploy.sh)
