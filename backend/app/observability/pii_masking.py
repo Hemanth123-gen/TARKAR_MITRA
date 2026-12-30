@@ -5,7 +5,9 @@ from typing import Any
 
 from app.services.identity_masking import mask_text
 
-DROP_KEYS = {"name", "mobile", "email", "phone", "complainant", "citizen", "pin", "token", "tracking_link"}
+# "text" / "complaint_text": the citizen's own words can hold names and addresses the number masking misses
+DROP_KEYS = {"name", "mobile", "email", "phone", "complainant", "citizen", "pin", "token", "tracking_link", "text",
+             "complaint_text"}
 
 
 def mask(value: Any) -> Any:
