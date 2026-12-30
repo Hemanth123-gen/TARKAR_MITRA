@@ -41,7 +41,9 @@ export default function CitizenDashboard({ children }: { children: ReactNode }) 
   return (
     <div className="w cdash">
       <nav className="sbar" aria-label={s("acc")}>
-        {me && <div className="who"><b>{me.name}</b><span>{me.mobile}</span></div>}
+        {me && <div className="who"><b>{me.name || me.username}</b>
+          {me.username && <span style={{ display: "block" }}>{s("unameL")}: {me.username}</span>}
+          <span>{me.mobile}</span></div>}
         {ITEMS.map(([href, key, icon]) => (
           <Link key={href} href={href} aria-current={path === href ? "page" : undefined}><Icon name={icon} /><span>{s(key)}</span></Link>
         ))}

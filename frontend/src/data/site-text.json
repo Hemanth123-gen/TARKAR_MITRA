@@ -81,6 +81,7 @@
   "tabUp": ["Create account", "नवीन खाते", "नया खाता"],
   "upP": ["New here? Create your account in one step.", "नवीन आहात? एका पायरीत खाते तयार करा.", "नए हैं? एक ही कदम में खाता बनाइए।"],
   "uname": ["Username", "युजरनेम", "यूज़रनेम"],
+  "unameL": ["Login username", "लॉगिन युजरनेम", "लॉगिन यूज़रनेम"],
   "unameH": ["3-30 letters or numbers, no spaces", "3-30 अक्षरे किंवा अंक, जागा नको", "3-30 अक्षर या अंक, बिना स्पेस"],
   "pw": ["Password", "पासवर्ड", "पासवर्ड"],
   "pwNew": ["New password", "नवीन पासवर्ड", "नया पासवर्ड"],
