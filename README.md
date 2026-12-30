@@ -169,7 +169,7 @@ More detail: [architecture](docs/architecture.md) · [policy rules](docs/opa_pol
 | **Next voice question** | about **1.6 s** (typical) |
 | **Speech errors on real voices** (lower is better) | Hindi **7.7%**, English **9.8%**, Marathi **15.0%** of words |
 | **Backend unit tests** | **423 passed** |
-| **Full-app live tests** | **88 passed, 0 failed**, 62 skipped (AI models and voice clips were not on that computer) |
+| **Full-app live tests** | **92 passed, 0 failed**, 62 skipped (AI models and voice clips were not on the GitHub test computer) |
 
 Voice was measured from our Mumbai server with the GPU computer connected; the user's own internet delay is extra. The 60 test complaints were written with AI help. Results: [tests/eval/results_flow.json](tests/eval/results_flow.json) · [voice pipeline](docs/voice_pipeline.md).
 
