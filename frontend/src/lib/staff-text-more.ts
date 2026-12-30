@@ -291,6 +291,8 @@ const MORE: Record<string, [string, string]> = {
   "CPU backup last real answer: {when} (took {s} s).": ["CPU बॅकअपचे शेवटचे खरे उत्तर: {when} ({s} सेकंद लागले).", "CPU बैकअप का आख़िरी असली जवाब: {when} ({s} सेकंड लगे)।"],
   "CPU backup has not answered a request since the server started.": ["सर्व्हर सुरू झाल्यापासून CPU बॅकअपने अद्याप उत्तर दिलेले नाही.", "सर्वर शुरू होने के बाद से CPU बैकअप ने अभी तक जवाब नहीं दिया है।"],
   "Test the rules": ["नियम तपासून पाहा", "नियम जाँचकर देखें"],
+  "policy_cases.csv is test data. It was not imported.": ["policy_cases.csv ही चाचणी माहिती आहे. ती आयात केलेली नाही.", "policy_cases.csv परीक्षण डेटा है। इसे आयात नहीं किया गया।"],
+  "Use “Test the rules” below to check it.": ["ती तपासण्यासाठी खालील “नियम तपासून पाहा” वापरा.", "इसे जाँचने के लिए नीचे “नियम जाँचकर देखें” का उपयोग करें।"],
   "Choose policy_cases.csv to see what the rules would do to each test case. It is test data only: nothing is saved, and the active rules do not change. If the four files are chosen above, they are tested instead of the active rules.": [
     "प्रत्येक चाचणी प्रकरणावर नियम काय करतील हे पाहण्यासाठी policy_cases.csv निवडा. ही फक्त चाचणी माहिती आहे: काहीही जतन होत नाही आणि सध्याचे नियम बदलत नाहीत. वर चारही फाइल निवडल्या असल्यास, सध्याच्या नियमांऐवजी त्या तपासल्या जातात.",
     "हर परीक्षण मामले पर नियम क्या करेंगे यह देखने के लिए policy_cases.csv चुनें। यह केवल परीक्षण डेटा है: कुछ भी सहेजा नहीं जाता और मौजूदा नियम नहीं बदलते। ऊपर चारों फ़ाइलें चुनी हों तो मौजूदा नियमों की जगह उनकी जाँच होती है।"],

@@ -52,6 +52,7 @@ export default function PolicyUpdatesPage() {
   const picker = useRef<HTMLInputElement>(null);
   const [version, setVersion] = useState("");
   const [picked, setPicked] = useState<File[]>([]);
+  const [casesSkipped, setCasesSkipped] = useState(false); // policy_cases.csv picked with the rules: test data only
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +60,7 @@ export default function PolicyUpdatesPage() {
   function onPick(list: FileList | null) {
     const files = [...(list ?? [])].filter((f) => FILES.includes(f.name));
     setPicked(files);
+    setCasesSkipped([...(list ?? [])].some((f) => f.name === "policy_cases.csv"));
     setResult(null);
     // a folder picked as a whole is named like the version (V2, V3, V4)
     const folder = (list?.[0] as (File & { webkitRelativePath?: string }) | undefined)?.webkitRelativePath?.split("/")[0];
@@ -148,6 +150,11 @@ export default function PolicyUpdatesPage() {
                   <button type="button" className="btn-secondary" disabled={busy} onClick={() => void send(true)}>{x("Check first (nothing changes)")}</button>
                   <button type="button" className="btn-primary" disabled={busy} onClick={() => void send(false)}>{busy ? x("Please wait…") : x("Activate")}</button>
                 </div>
+                {casesSkipped && (
+                  <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
+                    {x("policy_cases.csv is test data. It was not imported.")} {x("Use “Test the rules” below to check it.")}
+                  </p>
+                )}
                 {error && <p role="alert" className="font-semibold text-red-800">{error}</p>}
               </section>
             )}
