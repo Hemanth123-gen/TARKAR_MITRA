@@ -196,7 +196,7 @@ async def list_grievances(
 
 @router.get("/mine")
 async def my_grievances(db: DbSession, citizen: CitizenClaims):
-    """Citizen (after mobile OTP): their own complaints, status only."""
+    """Citizen (logged in): their own complaints, status only."""
     return [await svc.public_view(db, g) for g in await svc.citizen_grievances(db, citizen["sub"])]
 
 

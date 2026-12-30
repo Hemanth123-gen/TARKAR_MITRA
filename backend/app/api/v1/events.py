@@ -65,7 +65,7 @@ async def staff_events(user: Annotated[dict, Depends(STAFF)]):
 @router.get("/track")
 async def citizen_events(request: Request, creds: Credentials,
                          x_tracking_token: Annotated[str | None, Header(min_length=16, max_length=64)] = None):
-    """Citizen screens: one complaint (tracking link) or all their own (mobile OTP login)."""
+    """Citizen screens: one complaint (tracking link) or all their own (account login)."""
     async with get_sessionmaker()() as db:
         await rate_limit.enforce(db, f"events:ip:{rate_limit.client_ip(request)}", 120, 600)
         ends_at = time.time() + CITIZEN_STREAM_SECONDS

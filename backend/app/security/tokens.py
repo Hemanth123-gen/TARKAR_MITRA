@@ -16,7 +16,7 @@ AUDIENCE = "takrar-mitra-api"
 ALGORITHM = "EdDSA"
 
 # typ values: access (staff), mfa (password ok, waiting for 2-step code),
-#             enroll (password ok, must set up 2-step), citizen (mobile OTP verified)
+#             enroll (password ok, must set up 2-step), citizen (account login)
 TOKEN_TYPES = {"access", "mfa", "enroll", "citizen", "signup"}  # signup: code proved a NEW number, 15 min
 
 
