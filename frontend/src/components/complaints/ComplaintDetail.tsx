@@ -21,6 +21,41 @@ import { canTake, listStaff } from "@/services/staff.service";
 import { MOVES, type Me, type StaffView, type StatusName, type TimelineRow } from "@/types/api";
 import { formatDate, pct, slaText } from "@/utils/format";
 
+// Rule codes from policies/rego in simple words. The code itself stays visible in small text for audits.
+const RULE_TEXT: Record<string, string> = {
+  "A-ADMIN-NO-CONTENT": "Admin cannot read complaints",
+  "A-SENSITIVE-OFFICER-ONLY": "Private case: only the sensitive-case officer can read it",
+  "A-SUPERVISOR-TICKET-ONLY": "Private case: supervisors see only the ticket and deadline",
+  "A-IDENTITY-HIDDEN": "Name and phone are hidden for your role",
+  "A-NOT-YOUR-TICKET": "This case is not in your work",
+  "R-SENSITIVE": "Private case: a human must handle it",
+  "R-LOW-CONFIDENCE": "AI is not sure: a human must check",
+  "R-LOCAL-REVIEW": "Local rule: an officer must review this case",
+  "R-UNKNOWN-CATEGORY": "Unknown complaint type: a human must check",
+  "R-IDENTITY-HIDING": "The citizen's identity must stay hidden: a human must handle it",
+  "R-AUTO-NOT-ALLOWED": "This type of case cannot be handled automatically",
+  "R-DANGER-WORDS": "Danger words found: a human must check",
+  "OPA-UNAVAILABLE": "Rule engine not reachable: a human must check",
+};
+const VIEW_TEXT: Record<string, string> = {
+  FULL: "Full details",
+  MASKED_IDENTITY: "Name and phone are hidden for your role",
+  TICKET_ONLY: "Complaint details are hidden for your role",
+  NONE: "This case is not in your work",
+};
+
+/** Simple words first, then the rule code in small grey text. */
+function Rules({ codes }: { codes: string[] }) {
+  const { x } = useStaffText();
+  return (
+    <ul className="space-y-0.5">
+      {codes.map((c) => (
+        <li key={c}>{RULE_TEXT[c] ? x(RULE_TEXT[c]) : c}{RULE_TEXT[c] && <small className="ml-1.5 font-mono text-xs text-muted">{c}</small>}</li>
+      ))}
+    </ul>
+  );
+}
+
 // Extension 02: what each kind of ignored instruction means (codes from backend/app/security/injection.py)
 const INJECTION_TEXT: Record<string, string> = {
   OVERRIDE_RULES: "Asked the system to ignore its rules",
@@ -114,7 +149,8 @@ function StatusChanger({ g, onChanged, setOptimistic }: {
         </div>
       </div>
       <p className="text-xs text-muted">
-        {x("Sent with expected version {v} (optimistic lock) and an Idempotency-Key. Closing is only possible after the citizen confirms “fixed”. The policy engine (OPA) makes the final decision.", { v: g.version })}
+        {x("If someone else changed this case, you will be asked to refresh. Only the citizen's “fixed” can close a case. The rules make the final decision.")}
+        <small className="ml-1.5 font-mono">{x("version {v}", { v: g.version })}</small>
       </p>
       <button type="submit" className="btn-primary" disabled={busy}>{busy ? x("Saving…") : x("Change status")}</button>
       {msg && (
@@ -210,7 +246,7 @@ function Timeline({ rows }: { rows: TimelineRow[] }) {
           </p>
           <p className="text-sm text-muted">{formatDate(r.at)}</p>
           {r.reason && <p className="text-sm">{r.reason}</p>}
-          {r.rules && r.rules.length > 0 && <p className="text-xs text-muted">{x("Rules:")} {r.rules.join(", ")}</p>}
+          {r.rules && r.rules.length > 0 && <div className="text-sm">{x("Rules:")} <Rules codes={r.rules} /></div>}
         </li>
       ))}
     </ol>
@@ -247,7 +283,10 @@ export default function ComplaintDetail({ id }: { id: string }) {
                 <StatusBadge status={optimistic ?? g.status} staff />
                 {optimistic && optimistic !== g.status && <span className="text-sm text-muted" aria-live="polite">{x("(saving…)")}</span>}
                 {g.sensitive && <span className="rounded bg-saffron-100 px-2 py-0.5 text-sm font-semibold text-saffron-700">{x("Sensitive")}</span>}
-                <span className="rounded bg-gray-100 px-2 py-0.5 text-sm">{x("View:")} {x(g.view_level.replace(/_/g, " "))}</span>
+                <span className="rounded bg-gray-100 px-2 py-0.5 text-sm">
+                  {VIEW_TEXT[g.view_level] ? x(VIEW_TEXT[g.view_level]) : g.view_level}
+                  <small className="ml-1.5 font-mono text-xs text-muted">{g.view_level}</small>
+                </span>
               </div>
               <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Field label={x("Category")}>{g.category ?? g.category_id}{g.subcategory ? ` — ${g.subcategory}` : ""}</Field>
@@ -259,13 +298,14 @@ export default function ComplaintDetail({ id }: { id: string }) {
                 {full && <Field label={x("Submitted")}>{formatDate(g.created_at)}</Field>}
                 <Field label={x("Version")}>{g.version}</Field>
               </dl>
-              {g.access_rules.length > 0 && <p className="text-xs text-muted">{x("Access rules:")} {g.access_rules.join(", ")}</p>}
+              {g.access_rules.length > 0 && <div className="text-sm">{x("Access rules:")} <Rules codes={g.access_rules} /></div>}
             </div>
 
             {!full && (
-              <p className="card text-muted">
-                {x("Ticket-only view: complaint text and personal details are hidden for your role by policy ({rules}).", { rules: g.access_rules.join(", ") || "OPA" })}
-              </p>
+              <div className="card text-muted">
+                <p>{x("Complaint details are hidden for your role")}. {x("You can see the number, status, type and deadline.")}</p>
+                {g.access_rules.length > 0 && <div className="mt-2 text-sm"><Rules codes={g.access_rules} /></div>}
+              </div>
             )}
 
             {full && (
@@ -305,7 +345,7 @@ export default function ComplaintDetail({ id }: { id: string }) {
                 <p className="text-sm text-muted">{x("The AI only gives evidence. The route was decided by policy (OPA {v}).", { v: g.policy_version ?? "" })}</p>
                 <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <Field label={x("Route decision")}>{g.route_decision ?? "—"}</Field>
-                  <Field label={x("Gate reasons")}>{g.route_reasons?.length ? g.route_reasons.join(", ") : x("none")}</Field>
+                  <Field label={x("Gate reasons")}>{g.route_reasons?.length ? <Rules codes={g.route_reasons} /> : x("none")}</Field>
                   <Field label={x("Confidence")}>{pct(g.confidence)}</Field>
                   <Field label={x("LLM confidence")}>{pct(g.llm_confidence)}</Field>
                   <Field label={x("Similar-case agreement")}>{pct(g.rag_agreement)}</Field>
