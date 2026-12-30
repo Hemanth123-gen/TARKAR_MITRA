@@ -13,7 +13,7 @@ import uuid
 from dataclasses import dataclass, replace
 
 from langgraph.types import Command
-from sqlalchemy import update
+from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -230,6 +230,32 @@ async def submit_queued(db: AsyncSession, data: svc.SubmitInput) -> svc.SubmitRe
                                                      "trace_id": trace_id},
                                 priority=job_queue.priority_for(g.sensitive, g.priority))
     return created
+
+
+async def review_failed_routing(db: AsyncSession) -> int:
+    """D1: a case whose routing job failed MAX_ATTEMPTS times (the job is in the human queue) must not wait at
+    SUBMITTED unseen. Send it to HUMAN_REVIEW so an officer routes it (fail safe, normal status path)."""
+    from app.core import state_machine as sm  # imported here: the state machine imports the policy agent
+
+    gids = (await db.execute(text(
+        "SELECT g.grievance_id FROM grievances g WHERE g.status = 'SUBMITTED' "
+        "AND EXISTS (SELECT 1 FROM job_queue j WHERE j.job_type = 'run_workflow' AND j.status = 'HUMAN' "
+        "            AND j.payload->>'grievance_id' = g.grievance_id) "
+        "AND NOT EXISTS (SELECT 1 FROM job_queue j WHERE j.job_type = 'run_workflow' "
+        "                AND j.status IN ('QUEUED', 'RUNNING') AND j.payload->>'grievance_id' = g.grievance_id) "
+        "ORDER BY g.created_at LIMIT 50"))).scalars().all()
+    await db.rollback()
+    moved = 0
+    for gid in gids:
+        try:
+            await sm.transition(db, gid, sm.Status.HUMAN_REVIEW, sm.Actor(role="AI_SYSTEM", id="job-queue"),
+                                reason="Automatic routing failed 3 times: an officer must route this case",
+                                ai=sm.AiContext(agent="job-queue"))
+            moved += 1
+        except (sm.TransitionDenied, sm.VersionConflict, sm.NotFound) as exc:
+            log.info("routing failed for %s; not moved to review (%s)", gid, type(exc).__name__)
+            await db.rollback()
+    return moved
 
 
 async def run_queued_workflow(db: AsyncSession, payload: dict) -> dict:

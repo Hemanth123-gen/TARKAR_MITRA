@@ -43,6 +43,12 @@ async def reap_jobs() -> None:
         if n:
             log.warning("job queue: %s timed-out jobs re-queued or sent to humans", n)
     await _with_lock(LOCK_REAPER, work)
+    from app.services import confirmation_service  # imported here: it loads the agent workflow
+
+    async with get_sessionmaker()() as db:  # own session: each move commits through the state machine
+        moved = await confirmation_service.review_failed_routing(db)
+    if moved:
+        log.warning("job queue: %s case(s) whose routing failed 3 times sent to HUMAN_REVIEW", moved)
 
 
 async def embed_missing() -> None:
