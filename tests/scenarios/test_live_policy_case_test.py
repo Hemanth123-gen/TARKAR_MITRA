@@ -32,14 +32,18 @@ def test_case_test_only_counts_and_saves_nothing():
     assert r.status_code == 200, r.text
     out = r.json()
     assert out["rules"] == before[1] and out["rejected"] is False
-    assert out["total"] == 8000 and out["skipped"] == 0
+    # every row is counted or skipped; with the original rules (fresh database) the rows of categories added in V2-V4
+    # are "unknown category" and skipped, never guessed
+    assert out["total"] + out["skipped"] == 8000 and out["total"] > 0
+    assert all(p["cause"] in ("unknown category", "answers_json is not valid") for p in out["problems"])
     assert 0 <= out["review_needed"] <= 8000 and 0 <= out["details_needed"] <= 8000
 
     files = {n: b64(UPD / "V4" / n) for n in FILES}
     r = client.post("/policy/test-cases", json={"cases": cases, "version": "V4", "files": files},
                     headers=admin, timeout=60)
     assert r.status_code == 200, r.text
-    assert r.json()["rules"] == "V4 (not activated)" and r.json()["total"] == 8000
+    assert r.json()["rules"] == "V4 (not activated)"
+    assert r.json()["total"] == 8000 and r.json()["skipped"] == 0  # V4 cases against the V4 files: all known
 
     assert state() == before  # nothing saved: same complaints, same active rules, same log
 
