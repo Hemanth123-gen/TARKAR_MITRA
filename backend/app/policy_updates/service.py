@@ -32,6 +32,7 @@ from app.config import get_settings
 from app.core.talukas import TALUKAS
 from app.core.unit_of_work import UnitOfWork
 from app.database.models import (
+    Alert,
     Category,
     Department,
     Grievance,
@@ -44,6 +45,9 @@ from app.security import encryption
 
 log = logging.getLogger(__name__)
 FINISHED = ("RESOLVED", "CLOSED")
+# A4: when a new rule ADDS an officer review, these cases move to HUMAN_REVIEW (normal status-change path);
+# a case already IN_PROGRESS keeps its work and the department gets an alert instead (team decision, 30 Dec)
+MOVE_TO_REVIEW = ("ROUTED", "ASSIGNED", "REOPENED")
 _cache: dict[str, ps.Snapshot] = {}  # version -> snapshot (a version never changes once saved)
 
 
@@ -159,7 +163,52 @@ async def activate(db: AsyncSession, version: str, files: dict[str, bytes], acto
     _cache[version] = snap
     if not await push_to_opa(db):
         log.warning("policy %s saved; OPA will receive it on the next 30-second sync", version)
+    await _send_to_review(db, version, changes)
     return Outcome("ACTIVATED", version, version, summary=summary, changes=changes[:50])
+
+
+def review_added(change: dict) -> bool:
+    """The new rules ask for an officer review that the case did not need before."""
+    return bool(change["after"].get("review_required")) and not change["before"].get("review_required")
+
+
+async def _send_to_review(db: AsyncSession, version: str, changes: list[dict]) -> None:
+    """A4: after the update is saved, each case that newly needs a review goes to HUMAN_REVIEW through the normal
+    status-change path (OPA check, status history, audit, events), once. IN_PROGRESS: work continues, the
+    department is alerted. A case whose status changed meanwhile is skipped (the rule is still on the case)."""
+    from app.core import state_machine as sm  # imported here: the state machine imports the policy agent
+
+    for c in (c for c in changes if review_added(c)):
+        gid, reasons = c["grievance_id"], list(c["after"].get("review_reasons") or [])
+        try:
+            if c["status"] in MOVE_TO_REVIEW:
+                await sm.transition(db, gid, sm.Status.HUMAN_REVIEW, sm.Actor(role="AI_SYSTEM", id="policy-update"),
+                                    reason=f"Policy {version}: an officer must review this case "
+                                           f"({', '.join(reasons) or 'local rule'})",
+                                    ai=sm.AiContext(agent="policy-update"))
+            elif c["status"] == "IN_PROGRESS":
+                await _alert_review(db, version, gid, reasons)
+        except (sm.TransitionDenied, sm.VersionConflict, sm.NotFound) as exc:
+            log.info("policy %s: %s not moved to review (%s)", version, gid, type(exc).__name__)
+            await db.rollback()
+
+
+async def _alert_review(db: AsyncSession, version: str, gid: str, reasons: list[str]) -> None:
+    async with UnitOfWork(db) as uow:
+        g = await db.get(Grievance, gid)
+        if g is None or g.status != "IN_PROGRESS":
+            return
+        await db.execute(insert(Alert).values(
+            grievance_id=gid, kind="POLICY_REVIEW", level=_num(version),
+            audience="SENSITIVE_OFFICER" if g.sensitive else "DEPARTMENT", department_id=g.department_id,
+            message=(f"{gid}: policy {version} now asks an officer to review this case. Work can continue; "
+                     "please review it." if not g.sensitive else
+                     f"Sensitive ticket {gid}: policy {version} asks for a review. Open it in the restricted queue."),
+            district_id=g.district_id).on_conflict_do_nothing(constraint="uq_alert_once"))
+        await uow.audit(actor_type="SYSTEM", actor_id="policy-update", action="POLICY_REVIEW_ALERTED",
+                        record_type="grievance", record_id=gid, policy_version=version, rule_ids=reasons,
+                        summary=f"Policy {version} asks for an officer review; the case is IN_PROGRESS, so the "
+                                "work continues and the department was alerted.")
 
 
 async def _log(db, version, digest, outcome, problems, summary, actor) -> None:
@@ -178,6 +227,7 @@ def _summary(old: ps.Snapshot, new: ps.Snapshot, changes: list[dict]) -> dict:
         "new_fields": sorted(set(new.fields) - set(old.fields)),
         "cases_changed": len(changes), "cases_moved": moved,
         "cases_need_info": sum(1 for c in changes if c["after"]["missing_fields"] or c["after"]["invalid_fields"]),
+        "cases_to_review": sum(1 for c in changes if review_added(c)),
     }
 
 
