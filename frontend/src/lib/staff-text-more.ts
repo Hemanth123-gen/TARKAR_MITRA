@@ -285,6 +285,8 @@ const MORE: Record<string, [string, string]> = {
   "The AI only gives evidence. The route was decided by policy (OPA {v}).": ["AI फक्त पुरावे देतो. पाठवणीचा निर्णय धोरणाने घेतला (OPA {v}).", "AI केवल सबूत देता है। भेजने का फ़ैसला नीति ने किया (OPA {v})।"],
   "Route decision": ["पाठवणी निर्णय", "भेजने का फ़ैसला"],
   "Gate reasons": ["तपासणीची कारणे", "जाँच के कारण"],
+  "Demo deadline, not an official government time limit": ["डेमो मुदत, अधिकृत सरकारी मुदत नाही", "डेमो समय-सीमा, आधिकारिक सरकारी समय-सीमा नहीं"],
+  "Deadlines are demo values, not official government time limits.": ["मुदती डेमो मूल्ये आहेत, अधिकृत सरकारी मुदती नाहीत.", "समय-सीमाएँ डेमो मान हैं, आधिकारिक सरकारी समय-सीमाएँ नहीं।"],
   "running, but slower than the GPU": ["चालू आहे, पण GPU पेक्षा हळू", "चालू है, पर GPU से धीमा"],
   "CPU backup last real answer: {when} (took {s} s).": ["CPU बॅकअपचे शेवटचे खरे उत्तर: {when} ({s} सेकंद लागले).", "CPU बैकअप का आख़िरी असली जवाब: {when} ({s} सेकंड लगे)।"],
   "CPU backup has not answered a request since the server started.": ["सर्व्हर सुरू झाल्यापासून CPU बॅकअपने अद्याप उत्तर दिलेले नाही.", "सर्वर शुरू होने के बाद से CPU बैकअप ने अभी तक जवाब नहीं दिया है।"],

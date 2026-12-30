@@ -291,7 +291,8 @@ export default function ComplaintDetail({ id }: { id: string }) {
               <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Field label={x("Category")}>{g.category ?? g.category_id}{g.subcategory ? ` — ${g.subcategory}` : ""}</Field>
                 <Field label={x("Department")}>{g.department_id}</Field>
-                <Field label={x("SLA due")}><span className={sla.overdue ? "font-semibold text-red-700" : ""}>{formatDate(g.sla_due_at)} ({sla.text})</span></Field>
+                <Field label={x("SLA due")}><span className={sla.overdue ? "font-semibold text-red-700" : ""}>{formatDate(g.sla_due_at)} ({sla.text})</span>
+                  <small className="block text-xs text-muted">{x("Demo deadline, not an official government time limit")}</small></Field>
                 <Field label={x("Escalation level")}>{g.escalation_level}</Field>
                 {full && <Field label={x("Taluka / locality")}>{[g.taluka, g.locality].filter(Boolean).join(" / ") || "—"}</Field>}
                 {full && <Field label={x("Language / channel")}>{g.language} / {g.channel}</Field>}

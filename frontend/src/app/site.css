@@ -370,6 +370,7 @@
   .tr .n i { box-shadow: 0 0 0 5px var(--pl); }
   .du { font-size: 14.5px; color: var(--mut); line-height: 1.4; }
   .du b { display: block; color: var(--ink); font-size: 16.5px; }
+  .du small { display: block; font-size: 12.5px; color: var(--mut); }
   .q { grid-column: 2/-1; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding-top: 14px; }
   /* parts that only the real app has */
   .town { background: url("/story/town.svg") center bottom / cover no-repeat; }

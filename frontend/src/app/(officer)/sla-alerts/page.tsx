@@ -38,6 +38,7 @@ function SlaAlertsPageInner() {
             <div>
               <h1 className="text-2xl font-bold">{x("SLA alerts")}</h1>
               <p className="text-sm text-muted">{x("Warnings before the due time and escalations after it. Acknowledging is recorded in the audit log.")}</p>
+              <p className="text-xs text-muted">{x("Deadlines are demo values, not official government time limits.")}</p>
             </div>
             <div className="flex items-center gap-3">
               <label className="flex min-h-11 items-center gap-2">
