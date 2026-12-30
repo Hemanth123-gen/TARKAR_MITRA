@@ -59,6 +59,11 @@ async def embed_missing() -> None:
             return
         try:
             await embeddings.backfill(db)
+            from app.agents.duplicate import agent as duplicate_agent  # D3: checks skipped without a vector
+
+            n = await duplicate_agent.recheck_skipped(db)
+            if n:
+                log.info("duplicate check re-run for %s case(s) skipped while the model was down", n)
         finally:
             await db.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": LOCK_EMBED})
             await db.commit()
