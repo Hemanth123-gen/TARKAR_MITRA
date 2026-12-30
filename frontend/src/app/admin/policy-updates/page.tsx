@@ -97,15 +97,15 @@ export default function PolicyUpdatesPage() {
             {canApply && (
               <section className="card space-y-4" aria-labelledby="up-h">
                 <h2 id="up-h" className="text-xl font-bold">{x("Apply an update")}</h2>
-                <div className="grid gap-4 md:grid-cols-[10rem_1fr]">
-                  <label className="grid gap-1 font-semibold">{x("Version")}
+                <div className="grid gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
+                  <label className="grid min-w-0 gap-1 font-semibold">{x("Version")}
                     <input value={version} onChange={(e) => setVersion(e.target.value.trim().toUpperCase())} placeholder="V2" maxLength={4}
-                           className="rounded-lg border border-gray-400 px-3 py-2 font-mono" />
+                           className="w-full min-w-0 rounded-lg border border-gray-400 px-3 py-2 font-mono" />
                   </label>
-                  <div className="grid gap-1">
+                  <div className="grid min-w-0 gap-1">
                     <span className="font-semibold">{x("The four files")}</span>
                     <input ref={picker} type="file" accept=".csv,text/csv" multiple onChange={(e) => onPick(e.target.files)}
-                           className="rounded-lg border border-dashed border-gray-400 p-3" />
+                           className="w-full min-w-0 rounded-lg border border-dashed border-gray-400 p-3" />
                     <p className="text-sm text-muted">{FILES.map((n) => (
                       <span key={n} className={`mr-3 inline-block ${picked.some((f) => f.name === n) ? "font-semibold text-green-800" : ""}`}>
                         {picked.some((f) => f.name === n) ? "✓ " : "○ "}{n}</span>))}</p>
@@ -128,12 +128,12 @@ export default function PolicyUpdatesPage() {
                         : x("{v} rejected. {a} stays active.", { v: result.version, a: result.active_version })}
                 </h2>
                 {result.problems.length > 0 && (
-                  <table className="mt-3 w-full text-left text-sm">
+                  <div className="table-wrap mt-3"><table className="w-full text-left text-sm">
                     <thead><tr><th className="py-1">{x("File")}</th><th>{x("Row")}</th><th>{x("Column")}</th><th>{x("What is wrong")}</th></tr></thead>
                     <tbody>{result.problems.map((p, i) => (
                       <tr key={i} className="border-t border-red-200"><td className="py-1 font-mono">{p.file}</td><td>{p.row ?? "—"}</td>
                         <td className="font-mono">{p.column ?? "—"}</td><td>{p.cause}</td></tr>))}</tbody>
-                  </table>
+                  </table></div>
                 )}
                 {(result.outcome === "ACTIVATED" || result.outcome === "CHECKED") && (
                   <>
@@ -164,11 +164,11 @@ export default function PolicyUpdatesPage() {
 
             <section className="card" aria-labelledby="log-h">
               <h2 id="log-h" className="text-xl font-bold">{x("Version log")}</h2>
-              <table className="mt-3 w-full text-left text-sm">
+              <div className="table-wrap mt-3"><table className="w-full text-left text-sm">
                 <thead className="text-muted [&_th]:px-2"><tr><th className="py-2">{x("When")}</th><th>{x("Version")}</th><th>{x("Result")}</th><th>{x("By")}</th><th>{x("Details")}</th></tr></thead>
                 <tbody>{o.log.map((e, i) => (
-                  <tr key={i} className="border-t border-gray-200 align-top [&_td]:px-2">
-                    <td className="py-2 whitespace-nowrap">{formatDate(e.at, lang)}</td><td className="font-mono">{e.version}</td>
+                  <tr key={i} className="border-t border-gray-200 align-top [&_td]:px-2 [&_td]:py-2">
+                    <td className="whitespace-nowrap">{formatDate(e.at, lang)}</td><td className="font-mono">{e.version}</td>
                     <td><span className={`rounded border px-2 py-0.5 text-xs font-bold ${TONE[e.outcome] ?? ""}`}>{e.outcome}</span></td>
                     <td>{e.actor ?? "—"}</td>
                     <td>{e.problems.length ? e.problems.map((p) => `${p.file}${p.row ? ` row ${p.row}` : ""}: ${p.cause}`).join("; ")
@@ -178,7 +178,7 @@ export default function PolicyUpdatesPage() {
                     <tr key="v1" className="border-t border-gray-200 [&_td]:px-2"><td className="py-2">{formatDate(v.activated_at, lang)}</td><td className="font-mono">V1</td>
                       <td><span className="rounded border px-2 py-0.5 text-xs font-bold">{x("ORIGINAL")}</span></td><td>dataset</td><td>{x("The original dataset")}</td></tr>))}
                 </tbody>
-              </table>
+              </table></div>
             </section>
           </>
         )}
