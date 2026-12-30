@@ -41,7 +41,9 @@ def set_clock(hours: float) -> None:
 def test_ai_health_is_public_and_minimal():
     r = client.get("/health/ai")
     assert r.status_code == 200
-    assert set(r.json()) == {"gpu_worker", "cpu_backup", "mode"}
+    assert {"gpu_worker", "cpu_backup", "mode"} <= set(r.json())  # B7 added fields; the old ones stay
+    assert set(r.json()) - {"gpu_worker", "cpu_backup", "mode"} <= {"cpu_backup_text", "cpu_backup_last_answer_at",
+                                                                  "cpu_backup_last_answer_ms"}
 
 
 def test_worker_details_need_supervisor():
