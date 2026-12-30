@@ -21,6 +21,10 @@ interface Result {
   outcome: "ACTIVATED" | "REJECTED" | "ALREADY_ACTIVE" | "CHECKED"; version: string; active_version: string;
   problems: Problem[]; summary: Record<string, unknown>; changes: Change[];
 }
+interface CaseTest {
+  rules: string | null; rejected: boolean; problems: { file?: string; row: number | null; column?: string | null; cause: string }[];
+  total?: number; department_changed?: number; review_needed?: number; details_needed?: number; skipped?: number;
+}
 interface Overview {
   active: string;
   versions: { version: string; status: string; activated_at: string; activated_by: string | null; summary: Record<string, unknown> }[];
@@ -77,6 +81,35 @@ export default function PolicyUpdatesPage() {
       setError(errorDetail(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  // "Test the rules": policy_cases.csv is TEST data. The server only counts; nothing is saved or activated.
+  const casePicker = useRef<HTMLInputElement>(null);
+  const [testing, setTesting] = useState(false);
+  const [caseResult, setCaseResult] = useState<CaseTest | null>(null);
+  const [caseError, setCaseError] = useState<string | null>(null);
+
+  async function testCases() {
+    setCaseError(null);
+    setCaseResult(null);
+    const f = casePicker.current?.files?.[0];
+    if (!f) { setCaseError(x("Choose the policy_cases.csv file.")); return; }
+    const useFiles = FILES.every((n) => picked.some((p) => p.name === n));
+    setTesting(true);
+    try {
+      const body: Record<string, unknown> = { cases: toBase64(await f.arrayBuffer()) };
+      if (useFiles) {
+        const files: Record<string, string> = {};
+        for (const p of picked) files[p.name] = toBase64(await p.arrayBuffer());
+        body.files = files;
+        if (/^V\d{1,3}$/.test(version)) body.version = version;
+      }
+      setCaseResult(await api<CaseTest>("/policy/test-cases", { method: "POST", auth: "staff", body, timeoutMs: 60000 }));
+    } catch (err) {
+      setCaseError(errorDetail(err));
+    } finally {
+      setTesting(false);
     }
   }
 
@@ -158,6 +191,43 @@ export default function PolicyUpdatesPage() {
                       </div>
                     )}
                   </>
+                )}
+              </section>
+            )}
+
+            {canApply && (
+              <section className="card space-y-4" aria-labelledby="test-h">
+                <h2 id="test-h" className="text-xl font-bold">{x("Test the rules")}</h2>
+                <p className="max-w-3xl text-sm">{x("Choose policy_cases.csv to see what the rules would do to each test case. It is test data only: nothing is saved, and the active rules do not change. If the four files are chosen above, they are tested instead of the active rules.")}</p>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="grid w-full min-w-0 gap-1 font-semibold sm:w-auto sm:min-w-72 sm:flex-1">{x("Test cases file")}
+                    <input ref={casePicker} type="file" accept=".csv,text/csv" onChange={() => { setCaseResult(null); setCaseError(null); }}
+                           className="w-full min-w-0 rounded-lg border border-dashed border-gray-400 p-3 font-normal" />
+                  </label>
+                  <button type="button" className="btn-secondary" disabled={testing} onClick={() => void testCases()}>
+                    {testing ? x("Please wait…") : x("Test (nothing is saved)")}
+                  </button>
+                </div>
+                {caseError && <p role="alert" className="font-semibold text-red-800">{caseError}</p>}
+                {caseResult && (
+                  <div aria-live="polite" className="space-y-2">
+                    <p className="text-sm">{x("Rules tested:")} <b>{caseResult.rules ?? "—"}</b></p>
+                    {caseResult.rejected ? (
+                      <p className="font-semibold text-red-800">{x("The four files have problems, so they cannot be tested. Use “Check first” above to see them.")}</p>
+                    ) : (
+                      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        {([["Total cases", caseResult.total], ["Department changes", caseResult.department_changed],
+                           ["Cases needing review", caseResult.review_needed], ["Cases needing details", caseResult.details_needed]] as const).map(([k, v]) => (
+                          <div key={k} className="rounded-xl bg-brand-50 p-4"><dt className="text-sm">{x(k)}</dt><dd className="text-2xl font-bold">{String(v ?? 0)}</dd></div>
+                        ))}
+                      </dl>
+                    )}
+                    {!caseResult.rejected && (caseResult.skipped ?? 0) > 0 && (
+                      <p className="text-sm text-muted">{x("{n} row(s) skipped:", { n: String(caseResult.skipped) })}{" "}
+                        {caseResult.problems.map((p) => `${x("row")} ${p.row}: ${p.cause}`).join("; ")}</p>
+                    )}
+                    {!caseResult.rejected && <p className="text-xs text-muted">{x("Department changes are counted against the original rules (V1).")}</p>}
+                  </div>
                 )}
               </section>
             )}

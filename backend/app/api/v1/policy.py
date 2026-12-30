@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import csv
+import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -17,6 +19,7 @@ from sqlalchemy import select
 
 from app.agents.policy import service as access_policy
 from app.core import state_machine as sm
+from app.core.talukas import TALUKAS
 from app.database.models import Grievance, GrievancePolicyChange, PolicyImportLog, PolicyVersion, StaffUser
 from app.dependencies import DbSession, require_roles
 from app.policy_updates import service as policy_updates
@@ -32,6 +35,66 @@ class Activation(BaseModel):
     version: str = Field(pattern=r"^V[0-9]{1,3}$")
     files: dict[str, str] = Field(description="file name -> base64 of the exact file bytes (all four files)")
     dry_run: bool = False
+
+
+MAX_CASES_BYTES = 3_000_000  # policy_cases.csv is about 1.3 MB (8,000 rows)
+MAX_CASE_ROWS = 20_000
+CASE_COLUMNS = {"test_id", "category_id", "taluka", "answers_json"}
+
+
+class CaseTest(BaseModel):
+    """Run policy_cases.csv through the rules. TEST data only: nothing is saved as rules, complaints or history."""
+    model_config = ConfigDict(extra="forbid")
+    cases: str = Field(description="base64 of policy_cases.csv")
+    version: str | None = Field(default=None, pattern=r"^V[0-9]{1,3}$")
+    files: dict[str, str] = Field(default_factory=dict, description="optional: the four rule files to test instead "
+                                                                    "of the active rules (base64, not activated)")
+
+
+def _b64(name: str, b64: str, limit: int) -> bytes:
+    try:
+        raw = base64.b64decode(b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(422, f"{name}: not valid base64") from None
+    if len(raw) > limit:
+        raise HTTPException(413, f"{name}: larger than {limit // 1000} kB")
+    return raw
+
+
+def count_cases(snap: ps.Snapshot, v1: ps.Snapshot, raw: bytes) -> dict:
+    """Same checks as scripts/policy_batch_check.py, per row: effective department, review, missing / invalid
+    answers. Pure function: no database, no model calls. Row problems never quote the complaint text."""
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(422, "policy_cases.csv: the file is not UTF-8 text") from None
+    reader = csv.DictReader(text.splitlines())
+    missing_cols = CASE_COLUMNS - set(reader.fieldnames or [])
+    if missing_cols:
+        raise HTTPException(422, f"policy_cases.csv: missing column(s): {', '.join(sorted(missing_cols))}")
+    c = {"total": 0, "department_changed": 0, "review_needed": 0, "details_needed": 0, "identity_protected": 0,
+         "skipped": 0}
+    problems: list[dict] = []
+    for i, r in enumerate(reader, start=2):
+        if c["total"] + c["skipped"] >= MAX_CASE_ROWS:
+            raise HTTPException(413, f"policy_cases.csv: more than {MAX_CASE_ROWS} rows")
+        eff = ps.effective(snap, r.get("category_id") or "", r.get("taluka") or None)
+        try:
+            answers = json.loads(r.get("answers_json") or "{}")
+        except ValueError:
+            answers = None
+        if eff is None or not isinstance(answers, dict):
+            c["skipped"] += 1
+            if len(problems) < 5:
+                problems.append({"row": i, "cause": "unknown category" if eff is None else "answers_json is not valid"})
+            continue
+        missing, invalid = ps.check_answers(snap, eff.required_fields, answers)
+        c["total"] += 1
+        c["department_changed"] += eff.department_id != v1.categories.get(r["category_id"], {}).get("department_id")
+        c["review_needed"] += bool(eff.review_required)
+        c["details_needed"] += bool(missing or invalid)
+        c["identity_protected"] += bool(eff.identity_protected)
+    return {**c, "problems": problems}
 
 
 async def _names(db, ids: set[str]) -> dict[str, str]:
@@ -81,6 +144,29 @@ async def activate(body: Activation, db: DbSession, user: Annotated[dict, Depend
     out = await policy_updates.activate(db, body.version, files, user["sub"], dry_run=body.dry_run)
     return {"outcome": out.outcome, "version": out.version, "active_version": out.active_version,
             "problems": out.problems, "summary": out.summary, "changes": out.changes}
+
+
+@router.post("/test-cases")
+async def test_cases(body: CaseTest, db: DbSession, _: Annotated[dict, Depends(require_roles("ADMIN"))]):
+    """Read-only: counts what the rules would do to each test row. Never activates, never writes."""
+    raw = _b64("policy_cases.csv", body.cases, MAX_CASES_BYTES)
+    v1 = await policy_updates.original(db)
+    if body.files:
+        unknown = set(body.files) - set(ps.FILES)
+        if unknown:
+            raise HTTPException(422, f"Unexpected file '{sorted(unknown)[0][:60]}'. Send: {', '.join(ps.FILES)}")
+        files = {n: _b64(n, b, MAX_FILE_BYTES) for n, b in body.files.items()}
+        try:
+            snap = ps.check_files(body.version or "V0", files, set(TALUKAS), v1)
+        except ps.PolicyRejected as e:
+            return {"rules": body.version, "rejected": True,
+                    "problems": [{"file": p.file, "row": p.row, "column": p.column, "cause": p.cause}
+                                 for p in e.problems]}
+        label = f"{body.version} (not activated)" if body.version else "picked files (not activated)"
+    else:
+        snap = await policy_updates.active(db)
+        label = snap.version
+    return {"rules": label, "rejected": False, **count_cases(snap, v1, raw)}
 
 
 @router.get("/questions")
