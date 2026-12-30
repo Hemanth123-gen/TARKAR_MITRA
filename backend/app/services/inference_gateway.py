@@ -24,6 +24,8 @@ log = logging.getLogger(__name__)
 
 # Failure tests (Trust & Scale Centre button 5) switch paths off for ONE request only; real traffic is unaffected.
 simulate_gpu_off: ContextVar[bool] = ContextVar("simulate_gpu_off", default=False)
+# B7: when the CPU backup last gave a REAL answer (not just "reachable"). In memory: resets on restart.
+backup_last_answer: dict = {"at": None, "ms": None}
 simulate_all_off: ContextVar[bool] = ContextVar("simulate_all_off", default=False)
 
 
@@ -85,7 +87,10 @@ async def generate_json(system: str, user: str, schema: dict) -> LlmAnswer:
             async with httpx.AsyncClient(base_url=url, timeout=limit) as client:
                 r = await client.post("/api/chat", json=_chat_body(model, system, user, schema))
             r.raise_for_status()
-            return LlmAnswer(_parse_chat(r.json()), model, name, int((time.perf_counter() - started) * 1000))
+            answer = LlmAnswer(_parse_chat(r.json()), model, name, int((time.perf_counter() - started) * 1000))
+            if name == "backup":
+                backup_last_answer.update(at=time.time(), ms=answer.ms)
+            return answer
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             errors.append(f"{name}/{model}: {type(exc).__name__}")
             log.warning("LLM %s/%s failed: %s", name, model, type(exc).__name__)
