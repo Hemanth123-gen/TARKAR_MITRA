@@ -1,0 +1,54 @@
+/* District map (officer: pins, admin: shaded talukas). */
+.nmap { position: relative; height: 600px; border-radius: 24px; overflow: hidden; background: #e3efec; }
+.nmap-admin { background: #f6e3eb; }
+.nmap-stage { position: absolute; inset: 0; touch-action: pan-y; cursor: grab; user-select: none; }
+.nmap-stage.drag { cursor: grabbing; }
+.nmap-stage svg { display: block; }
+.nmap path { vector-effect: non-scaling-stroke; }
+.nm-out { fill: #d3e6e2; stroke: #fff; stroke-width: 1.5; }
+.nmap-admin .nm-out { fill: #ebcfdb; }
+.nm-tal { stroke: #7fa8a3; stroke-width: 1.5; }
+.nmap-admin .nm-tal { stroke: #fff; stroke-width: 2; }
+.nm-tal.can { cursor: pointer; }
+.nm-tal.can:hover { filter: brightness(0.96); }
+.nm-tal.on { stroke: #0b3537; stroke-width: 4; }
+.nmap-admin .nm-tal.on { stroke: #1f171c; stroke-width: 5; }
+.nm-lines { fill: none; pointer-events: none; stroke-linecap: round; stroke-linejoin: round; }
+.nm-river { stroke: #3f97c4; stroke-width: 2; }
+.nm-road3 { stroke: #c9d3cc; stroke-width: 2; }
+.nm-road1 { stroke: #8a6a1e; stroke-width: 5; }
+.nm-road2 { stroke: #ffd873; stroke-width: 3; }
+.nm-rail { stroke: #4a3f45; stroke-width: 2; stroke-dasharray: 6 5; }
+.nm-route { stroke: #a11d57; stroke-width: 4; stroke-dasharray: 2 9; }
+.nm-village, .nm-name { position: absolute; white-space: nowrap; pointer-events: none; font-size: 12px; line-height: 16px; color: #3b3338; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 4px #fff; }
+.nm-village { transform: translate(-3px, -8px); }
+.nm-village::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #0b3537; margin-right: 5px; vertical-align: 1px; }
+.nm-name { transform: translate(-50%, 4px); font-size: 13px; font-weight: 700; color: #0b3537; }
+.nm-num { position: absolute; transform: translate(-50%, -50%); min-width: 44px; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; white-space: nowrap; cursor: pointer; font-size: 13px; line-height: 15px; font-weight: 600; }
+.nm-num b { font-size: 19px; line-height: 22px; }
+.nm-pin { position: absolute; transform: translate(-50%, -100%); width: 36px; height: 46px; }
+button.nm-pin { cursor: pointer; }
+.nm-pin::before { content: ""; position: absolute; left: 0; top: 0; width: 36px; height: 36px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--pin); border: 3px solid #fff; }
+.nm-pin.approx::before { border: 3px dashed #0b3537; }
+.nm-pin b { position: absolute; left: 0; top: 0; width: 36px; font-size: 16px; line-height: 36px; text-align: center; }
+.nm-zoom { position: absolute; right: 12px; top: 12px; display: grid; gap: 4px; }
+.nm-zoom button, .nm-reset { min-width: 44px; min-height: 44px; border-radius: 12px; background: var(--color-brand-800); color: #fff; font-size: 22px; font-weight: 600; cursor: pointer; }
+.nm-reset { position: absolute; left: 12px; top: 12px; padding: 0 16px; font-size: 14px; }
+.nmap-legend { position: absolute; left: 12px; bottom: 30px; background: #fff; border-radius: 12px; padding: 6px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; font-weight: 600; max-width: calc(100% - 24px); }
+.nmap-credit { position: absolute; right: 0; bottom: 0; background: rgb(255 255 255 / 0.85); padding: 1px 8px; font-size: 11px; line-height: 18px; }
+@media (prefers-reduced-motion: no-preference) {
+
+  .nmap-stage { animation: nmap-in 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+  @keyframes nmap-in { from { opacity: 0; transform: scale(0.97); } }
+}
+@media (max-width: 800px) {
+  .nmap { height: 420px; }
+  .nm-num { font-size: 11px; line-height: 12px; min-width: 24px; min-height: 28px; }
+  .nm-num b { font-size: 14px; line-height: 15px; }
+  .nm-zoom { right: auto; left: 12px; top: 64px; }
+  .nm-pin { scale: 0.85; transform-origin: 0 0; }
+}
+
+/* A form group title belongs inside its white card, not on the edge. */
+fieldset.card > legend { float: left; width: 100%; margin-bottom: 12px; }
+fieldset.card > legend + * { clear: both; }

@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "org.duckdns.takrarmitra.twa",
+    "sha256_cert_fingerprints": ["96:3F:61:F0:DE:3D:D0:87:8C:42:71:D4:32:CC:2A:FD:86:7D:02:37:14:23:FA:64:AE:8B:E1:BB:40:25:AC:EA"]
+  }
+}]

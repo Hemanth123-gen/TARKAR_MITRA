@@ -1,12 +1,14 @@
 # Takrar Mitra · तक्रार मित्र
 
+> 📦 **HackFusion 4.0 submission folder:** [3_Agents/](3_Agents) (source code, documentation, screenshots, test cases, presentation, setup guides).
+
 ### A complaint system you can talk to, in Marathi, Hindi or English, that follows your problem until you say it is fixed
 
 | | |
 | :--- | :--- |
-| 📄 **One-page solution pitch** | [docs/Takrar_Mitra_Solution_Pitch.pdf](docs/Takrar_Mitra_Solution_Pitch.pdf) · Google Drive: ADD_PITCH_DRIVE_LINK |
+| 📊 **Presentation** | [Project_Presentation.pptx](3_Agents/05_Presentation/Project_Presentation.pptx) |
 | 🌐 **Live app** | [https://takrarmitra.duckdns.org](https://takrarmitra.duckdns.org) |
-| 📘 **Full project document** (agents, rules, voice, architecture, tests) | [docs/Takrar_Mitra_Project_Document.pdf](docs/Takrar_Mitra_Project_Document.pdf) · Google Drive: ADD_DOCUMENT_DRIVE_LINK |
+| 📘 **Project overview** (problem, solution, 7 extensions, architecture, results) | [Project_Overview.pdf](3_Agents/02_Documentation/Project_Overview.pdf) |
 | 🎬 **Demo video** (3 cases) | ADD_DEMO_VIDEO_LINK |
 | 🔍 **Public AI trace** (every agent step of one demo complaint) | ADD_PUBLIC_TRACE_LINK |
 | 🟢 **Live service status** | [https://status.takrarmitra.duckdns.org](https://status.takrarmitra.duckdns.org) |
@@ -168,7 +170,7 @@ More detail: [architecture](docs/architecture.md) · [policy rules](docs/opa_pol
 | **First voice reply** | **under 1 second in 45 of 45** clips; typical 0.78 s |
 | **Next voice question** | about **1.6 s** (typical) |
 | **Speech errors on real voices** (lower is better) | Hindi **7.7%**, English **9.8%**, Marathi **15.0%** of words |
-| **Backend unit tests** | **423 passed** |
+| **Backend unit tests** | **442 passed** |
 | **Full-app live tests** | **92 passed, 0 failed**, 62 skipped (AI models and voice clips were not on the GitHub test computer) |
 
 Voice was measured from our Mumbai server with the GPU computer connected; the user's own internet delay is extra. The 60 test complaints were written with AI help. Results: [tests/eval/results_flow.json](tests/eval/results_flow.json) · [voice pipeline](docs/voice_pipeline.md).

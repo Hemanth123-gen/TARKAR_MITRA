@@ -1,0 +1,11 @@
+# Laptop GPU worker (Python 3.12). Models themselves run in Ollama on the laptop (127.0.0.1:11434).
+websockets==17.4
+httpx==0.29.0
+# speech-to-text (Step 7): CPU builds - the GPU stays free for the LLM
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+onnxruntime==1.32.0
+faster-whisper==1.2.1
+numpy==2.2.6
+onnx==1.24.0
+huggingface_hub==0.36.2

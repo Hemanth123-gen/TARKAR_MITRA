@@ -1,0 +1,35 @@
+# Staging copy (plan section 10, rule 5): same images, SEPARATE database and secrets, on the same server.
+#   docker compose -p takrar-staging -f docker-compose.yml -f docker-compose.staging.yml --env-file .env up -d
+# Reached at https://<site>/staging/api/... behind the ops login (production Caddy routes it).
+# It joins only two production networks: "edge" (so Caddy can reach it) and "models" (CPU backup Ollama).
+# It can NEVER reach production's Postgres, OPA or n8n (those sit on production's private network).
+services:
+  caddy:
+    profiles: [never]        # production's Caddy serves staging
+  uptime-kuma:
+    profiles: [never]
+  mailpit:
+    ports: !reset []
+  n8n:
+    ports: !reset []
+  api:
+    environment:
+      ENVIRONMENT: staging
+      LLM_PRIMARY_URL: ""
+      LLM_BACKUP_URL: http://ollama:11434
+      WORKER_TOKEN: ""       # the laptop GPU worker serves production only
+      SUBMIT_LIMIT_PER_IP: "100000"   # load tests run against staging, never production
+      TRACK_LIMIT_PER_IP: "100000"
+    networks:
+      internal: {}
+      prod_edge:
+        aliases: [api-staging]
+      prod_models: {}
+
+networks:
+  prod_edge:
+    external: true
+    name: takrar_edge
+  prod_models:
+    external: true
+    name: takrar_models
