@@ -1,0 +1,117 @@
+# Routes HTTPS traffic: /api/* to the backend, everything else to the web app.
+# SITE_ADDRESS = localhost on the laptop, our public DNS name on the server.
+
+# ---- Public site (443): citizens, officers, judges ----
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
+		-Server
+	}
+
+	# The AI worker may only connect through the mTLS port below, never here.
+	handle /api/v1/worker/connect {
+		respond 404
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000 {
+			# nobody on the internet may pretend to be a verified worker
+			header_up -X-Worker-Cert
+		}
+	}
+
+	# Operations screens: IP allow-list + login (plan section 12). Mailpit = mock SMS / e-mail inbox.
+	handle /ops/* {
+		@outside not remote_ip {$OPS_ALLOW_CIDRS}
+		respond @outside 403
+		basic_auth {
+			{$OPS_USER} {$OPS_PASSWORD_HASH}
+		}
+		handle /ops/mailpit* {
+			reverse_proxy mailpit:8025
+		}
+		respond 404
+	}
+
+	# Staging copy (judges' new features are tried here first). Same login + allow-list as /ops.
+	handle_path /staging/* {
+		@outside_staging not remote_ip {$OPS_ALLOW_CIDRS}
+		respond @outside_staging 403
+		basic_auth {
+			{$OPS_USER} {$OPS_PASSWORD_HASH}
+		}
+		reverse_proxy api-staging:8000 {
+			header_up -X-Worker-Cert
+		}
+	}
+
+	# Everything else: the web app (it sets its own strict nonce-based Content-Security-Policy)
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# ---- Public status page (Uptime Kuma), read-only ----
+# Only the status page and its files are passed through. The Kuma dashboard, login and its socket.io
+# channel are NOT reachable from the internet (admins use an SSH tunnel to 127.0.0.1:3001).
+status.{$SITE_ADDRESS} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	redir / /status/takrar 302
+
+	@statuspage path /status/takrar /status/takrar/* /api/status-page/takrar /api/status-page/takrar/* /api/status-page/heartbeat/takrar /assets/* /icon.svg /favicon.ico /upload/* /manifest.json
+	handle @statuspage {
+		reverse_proxy uptime-kuma:3001
+	}
+	handle {
+		respond 404
+	}
+}
+
+# ---- Self-hosted Langfuse (AI traces; data stays on this Mumbai server) ----
+# Login required for everything except traces a team member deliberately made public (demo tickets only).
+# Sign-up is switched off; the only account is the admin created at first start.
+langfuse.{$SITE_ADDRESS} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	reverse_proxy langfuse-web:3000
+}
+
+# ---- AI worker link (8443): mutual TLS. Only a client certificate signed by our private CA gets in. ----
+{$SITE_ADDRESS}:8443 {
+	tls {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /etc/caddy/worker-ca.crt
+		}
+	}
+
+	handle /api/v1/worker/connect {
+		reverse_proxy api:8000 {
+			# fingerprint of the certificate Caddy just verified; the API also checks WORKER_TOKEN
+			header_up X-Worker-Cert {http.request.tls.client.fingerprint}
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}

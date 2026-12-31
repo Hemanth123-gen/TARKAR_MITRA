@@ -1,0 +1,54 @@
+# Takrar Mitra - all requirements in one place (team "3 Agents", HackFusion 4.0)
+# The real, pinned files used by the code are:
+#   01_Source_Code/Backend/requirements.txt        (API server)
+#   01_Source_Code/Backend/requirements-dev.txt    (tests and lint)
+#   01_Source_Code/Other_Files/ai-worker/requirements.txt   (GPU voice worker)
+#   01_Source_Code/Other_Files/cpu-worker/requirements.txt  (CPU speech backup)
+#   01_Source_Code/Frontend/package.json            (web app)
+
+# ---------- System software ----------
+# Docker Desktop (or Docker Engine + Compose v2)   - runs everything with one command
+# Python 3.12 + uv                                  - only for running tests / scripts outside Docker
+# Node.js >= 20.9                                   - only for frontend development outside Docker
+# Ollama (optional, on a GPU computer)              - runs the open-source AI models
+#   models: qwen3:4b-instruct-2507-q4_K_M, qwen3:1.7b, bge-m3, gemma3:4b
+
+# ---------- Backend (Python 3.12) ----------
+fastapi==0.168.5
+uvicorn[standard]==0.58.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+sqlalchemy[asyncio]==2.1.10
+asyncpg==0.32.0
+alembic==1.20.1
+httpx==0.29.0
+argon2-cffi==25.1.0
+pyotp==2.12.5
+pyjwt[crypto]==2.15.1
+cryptography==51.0.1
+apscheduler==3.11.4
+langgraph==1.3.6
+langgraph-checkpoint-postgres==3.3.0
+psycopg[binary]==3.3.11
+langfuse==5.3.0
+pgvector==0.5.1
+onnxruntime==1.32.0
+numpy==2.5.5
+sherpa-onnx==1.13.8
+pillow==13.0.0
+
+# ---------- GPU voice worker (ai-worker, separate computer) ----------
+# --extra-index-url https://download.pytorch.org/whl/cpu
+# torch==2.15.0+cpu
+# faster-whisper==1.2.1
+# onnx==1.24.0
+# huggingface_hub==0.36.2
+# websockets==17.4
+
+# ---------- Frontend (npm, see package.json) ----------
+# next 16.5.3, react 19.3.1, react-dom 19.3.1, three 0.186.1
+# dev: typescript 6.0.3, tailwindcss 4.3.5, eslint 9.39.5, eslint-config-next 16.5.3
+
+# ---------- Services started by Docker Compose ----------
+# PostgreSQL 16 + pgvector, Open Policy Agent (OPA) 1.23.3, Caddy 2.11 (HTTPS),
+# n8n (work orders), Langfuse (AI tracing, self-hosted), Mailpit (test inbox), Uptime Kuma

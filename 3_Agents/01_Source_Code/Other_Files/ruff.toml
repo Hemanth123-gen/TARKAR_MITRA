@@ -1,0 +1,18 @@
+# Python lint/format settings for the whole repo.
+line-length = 120
+target-version = "py312"
+src = ["backend", "tests"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "BLE", "S"]
+ignore = ["S101"]  # assert is fine in tests
+
+[lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]
+# live tests: local self-signed HTTPS cert, and a test-only psql helper with values from our own DB
+"tests/scenarios/**" = ["S105", "S106", "S501", "S608", "S603"]
+# load test: random only picks demo test data, never anything secret
+"scripts/load_test/**" = ["S311"]
+
+[lint.isort]
+known-first-party = ["app"]
