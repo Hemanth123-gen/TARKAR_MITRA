@@ -188,17 +188,24 @@ More detail: [architecture](../../docs/architecture.md) · [policy rules](../../
 
 Voice was measured from our Mumbai server with the GPU computer connected; the user's own internet delay is extra. The 60 test complaints were written with AI help. Results: [tests/eval/results_flow.json](../../tests/eval/results_flow.json) · [voice pipeline](../../docs/voice_pipeline.md).
 
-### Incomplete features and external credentials
+### Features that need an outside account or hardware (built and working)
+
+These are fully built. Their keys and logins are set on our live server, but they are secrets, so they are not in the public repository. To run your own copy, put your own values in `.env`.
+
+| Feature | On our live site | For your own copy you need | Without it |
+| :--- | :--- | :--- | :--- |
+| **Langfuse tracing** | **Working**: self-hosted Langfuse on our server, every agent step traced | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` from your Langfuse | Tracing is off. Traces never carry citizen identity. |
+| **Voice** | **Working** when our GPU computer is connected | GPU worker (NVIDIA GPU, `WORKER_SERVER_URL`, `WORKER_TOKEN`, certificates) | Typing works fully |
+| **Fast AI answers** | **Working** with our GPU computer; backup models on the server otherwise | GPU computer running Ollama | Smaller CPU models answer slowly (30–40 s); if none answer, the case goes to a human |
+| **E-mail** (receipt and walk-in PIN mails) | **Built**; on the demo server mails go to the Mailpit test inbox, so no real citizen is mailed | Your own SMTP account (`SMTP_*` variables) | Mails go to the Mailpit test inbox. Deadline alerts are in-app by design. |
+
+### Not done yet
 
 | Item | Status |
 | :--- | :--- |
 | **Real government use** | Working prototype on the synthetic HackFusion dataset; not yet used by a real office. |
-| **Department systems** | Work orders go to **mock** department webhooks and a test inbox, never to a real office. |
-| **E-mail** | Needs your own SMTP account (`SMTP_*` variables). Without it, mails go to the local Mailpit test inbox. Only receipt and walk-in PIN mails are sent; deadline alerts are in-app. |
-| **Voice** | Needs the GPU worker (NVIDIA GPU, `WORKER_SERVER_URL`, `WORKER_TOKEN`, certificates). Without it, typing works fully. |
-| **AI speed** | Without the GPU computer, smaller CPU models answer slowly (30–40 s); if none answer, the case goes to a human. |
-| **Langfuse tracing** | Needs `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` from a self-hosted Langfuse. Empty = tracing off. Traces carry no citizen identity. |
-| **SMS** | Not connected to an SMS provider. Citizens log in with username, password and mobile, and get updates on the website and by e-mail. |
+| **Department systems** | Work orders go to **mock** department webhooks and a test inbox; real department systems are not connected. |
+| **SMS** | Not connected to an SMS provider. Citizens get updates on the website and by e-mail. |
 | **Native speaker review** | The Marathi and Hindi test set was written with AI help and still needs checking by native speakers. |
 
 All environment variables are explained in [Environment_Configuration.md](../06_Setup_Instructions/Environment_Configuration.md). Secrets live only in `.env`, which is never committed.
@@ -316,7 +323,7 @@ Takrar Mitra is a **working prototype**. It has not been used by a real governme
 
 ---
 
-## LIVE WEB:
+## LIVE WEB:https://takrarmitra.duckdns.org
 
 https://takrarmitra.duckdns.org
 
